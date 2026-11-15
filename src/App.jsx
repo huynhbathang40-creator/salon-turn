@@ -72,6 +72,7 @@ export default function App() {
     history.replaceState(null, "", key === "turns" ? window.location.pathname + window.location.search : "#" + key);
     window.scrollTo(0, 0);
   }
+  const [smallAsk, setSmallAsk] = useState(null); // +1 on the tech at the top of Turn order: ask to move down + ★
   const [confirmRemoveId, setConfirmRemoveId] = useState(null); // step 1 of removing a turn
   const [lastRemoved, setLastRemoved] = useState(null); // for the Undo button
   const [avatarFor, setAvatarFor] = useState(null); // tech name whose picture is being changed
@@ -318,18 +319,32 @@ export default function App() {
     notify(fromStandby ? `${tech.name} called from Standby.` : `${tech.name} called.`);
   }
 
-  // Under-$30 customer: write it in today's history so the customer count is right, but keep everyone's turn
+  // Under-$30 customer: write it in today's history so the customer count is right, but keep everyone's turn.
+  // Salon rule: if the tech at the TOP of Turn order takes an under-$30 customer, they go to the bottom with a ★ (still priority).
+  // So for that tech we ask first; OK = +1, move to the bottom and add ★; "No" = only the +1 (adjust by hand).
   function logSmall(id) {
     const tech = getTechnician(id);
     if (!tech) return notify("Technician not found.");
-    setData((p) => ({
-      ...p,
-      history: [
-        ...p.history,
-        { id: newId(), techId: id, techName: tech.name, turnNo: p.history.length + 1, timestamp: new Date().toISOString(), kind: "small" },
-      ],
-    }));
-    notify(`+1 for ${tech.name} (under $30). Turn order unchanged.`);
+    if (data.turnPosition[0] === id && data.turnPosition.length > 1) return setSmallAsk({ id, name: tech.name });
+    addSmall(id, false);
+  }
+
+  function addSmall(id, moveDown) {
+    const tech = getTechnician(id);
+    if (!tech) return;
+    setData((p) => {
+      const entry = { id: newId(), techId: id, techName: tech.name, turnNo: p.history.length + 1, timestamp: new Date().toISOString(), kind: "small" };
+      if (!moveDown) return { ...p, history: [...p.history, entry] };
+      const addStar = !p.starredIds.includes(id);
+      return {
+        ...p,
+        // remembered so Undo puts everything back
+        history: [...p.history, { ...entry, beforePosition: [...p.turnPosition], addedStar: addStar }],
+        turnPosition: [...p.turnPosition.filter((x) => x !== id), id],
+        starredIds: addStar ? [...p.starredIds, id] : p.starredIds,
+      };
+    });
+    notify(moveDown ? `+1 for ${tech.name}: moved to the bottom with ★ priority.` : `+1 for ${tech.name} (under $30). Turn order unchanged.`);
   }
 
   // CALL tapped late: fix the time; the first recorded time is kept for reference
@@ -363,9 +378,10 @@ export default function App() {
       return {
         ...p,
         history: p.history.filter((_, j) => j !== i),
-        turnPosition: last.kind !== "small" && Array.isArray(last.beforePosition)
+        turnPosition: Array.isArray(last.beforePosition)
           ? last.beforePosition.filter((id) => p.technicians.some((t) => t.id === id))
           : p.turnPosition,
+        starredIds: last.addedStar ? p.starredIds.filter((x) => x !== last.techId) : p.starredIds,
       };
     });
     notify(target.kind === "small" ? `Last +1 for ${target.techName} undone.` : `Last call for ${target.techName} undone.`);
@@ -441,6 +457,21 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-brand-cream text-brand-charcoal flex flex-col justify-between">
+      {smallAsk && (
+        <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setSmallAsk(null)}>
+          <div className="bg-white w-full max-w-sm rounded-3xl p-5 toast-in text-center" onClick={(e) => e.stopPropagation()}>
+            <div className="w-12 h-12 mx-auto rounded-full bg-amber-100 text-brand-gold flex items-center justify-center text-2xl">★</div>
+            <h3 className="font-serif text-xl font-bold text-brand-charcoal mt-3">{smallAsk.name} is first in line</h3>
+            <p className="text-sm text-brand-softSlate mt-2">
+              Under-$30 customer. Move <b className="text-brand-charcoal">{smallAsk.name}</b> to the bottom of the turn order and add a <b className="text-brand-gold">★</b> so everyone knows they're still priority?
+            </p>
+            <div className="grid grid-cols-2 gap-2 mt-5">
+              <button onClick={() => { addSmall(smallAsk.id, false); setSmallAsk(null); }} className="py-3 rounded-2xl border border-brand-borderLight text-brand-charcoal font-bold">No, just +1</button>
+              <button onClick={() => { addSmall(smallAsk.id, true); setSmallAsk(null); }} className="py-3 rounded-2xl bg-brand-charcoal text-white font-bold">OK</button>
+            </div>
+          </div>
+        </div>
+      )}
       {settingsOpen && canEdit && (
         <div className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setSettingsOpen(false)}>
           <div className="bg-white w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl p-5 pb-safe max-h-[94vh] overflow-y-auto toast-in relative" onClick={(e) => e.stopPropagation()}>
