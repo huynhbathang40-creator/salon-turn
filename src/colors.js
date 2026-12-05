@@ -291,15 +291,36 @@ function wordsScore(p, qWords, qt) {
   return Math.round(20 + typedCover * 55 + nameCover * 10);
 }
 
-// similar shades by color (for "same color in another brand")
+// similar shades by color: distance in CIE Lab, close to how different two colors look to the eye
 function rgb(h) {
   const x = (h || "").replace("#", "");
   return /^[0-9a-f]{6}$/i.test(x) ? [0, 2, 4].map((i) => parseInt(x.slice(i, i + 2), 16)) : null;
 }
+export function rgbToLab([r, g, b]) {
+  const lin = (v) => { v /= 255; return v > 0.04045 ? ((v + 0.055) / 1.055) ** 2.4 : v / 12.92; };
+  const R = lin(r), G = lin(g), B = lin(b);
+  const X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
+  const Y = R * 0.2126 + G * 0.7152 + B * 0.0722;
+  const Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const fx = f(X), fy = f(Y), fz = f(Z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+const labCache = new Map();
+export function hexToLab(h) {
+  let v = labCache.get(h);
+  if (v === undefined) {
+    const p = rgb(h);
+    v = p ? rgbToLab(p) : null;
+    labCache.set(h, v);
+  }
+  return v;
+}
+export function labDistance(a, b) {
+  if (!a || !b) return Infinity;
+  // lightness counts a little less than hue / saturation, like a nail tech comparing shades
+  return Math.sqrt(0.7 * (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
+}
 export function colorDistance(a, b) {
-  const p = rgb(a), q = rgb(b);
-  if (!p || !q) return Infinity;
-  const rm = (p[0] + q[0]) / 2;
-  const dr = p[0] - q[0], dg = p[1] - q[1], db = p[2] - q[2];
-  return Math.sqrt((2 + rm / 256) * dr * dr + 4 * dg * dg + (2 + (255 - rm) / 256) * db * db);
+  return labDistance(hexToLab(a), hexToLab(b));
 }

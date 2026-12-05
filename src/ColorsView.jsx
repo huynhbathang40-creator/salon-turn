@@ -1,25 +1,15 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles } from "lucide-react";
+import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles, ImagePlus } from "lucide-react";
 import {
   useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor,
 } from "./colors.js";
 
+import Swatch from "./Swatch.jsx";
+import PhotoMatch from "./PhotoMatch.jsx";
+
 // Colors tab (manager / owner only): type a shade name or number, see the brand, number and main color.
 const MAIN_BRANDS = ["DND", "OPI", "HANG", "SC", "essie"];
 const PAGE = 60;
-
-function Swatch({ hex, size = 40, finish = "", className = "" }) {
-  const ok = /^[0-9a-f]{6}$/i.test(hex || "");
-  return (
-    <span
-      className={`relative overflow-hidden shrink-0 rounded-full border border-black/10 inline-flex items-center justify-center text-[10px] text-slate-400 ${className}`}
-      style={{ width: size, height: size, background: ok ? "#" + hex : "repeating-linear-gradient(45deg,#eee,#eee 4px,#f8f8f8 4px,#f8f8f8 8px)" }}
-    >
-      {ok ? null : "?"}
-      {finish && <span className={`sw-fx sw-${finish}`} aria-hidden="true" />}
-    </span>
-  );
-}
 
 const codeText = (c) => (c.c ? "#" + c.c : "");
 const lineText = (c) => {
@@ -38,6 +28,7 @@ export default function ColorsView({ onMessage }) {
   const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState(null); // shade shown in the detail popup
   const [editing, setEditing] = useState(null); // { color } or { color: null } for a new shade
+  const [photoOpen, setPhotoOpen] = useState(false); // "Match from photo" panel
   useEffect(() => setLimit(PAGE), [q, brand, family, sparkleOnly]);
 
   const brands = useMemo(() => {
@@ -97,6 +88,13 @@ export default function ColorsView({ onMessage }) {
             </button>
           )}
         </div>
+        <button
+          onClick={() => setPhotoOpen(true)}
+          className="h-12 px-3 rounded-xl border border-brand-borderLight bg-white text-brand-charcoal text-sm font-bold flex items-center gap-1.5 shrink-0"
+          aria-label="Match from photo"
+        >
+          <ImagePlus size={18} /> <span className="hidden sm:inline">From photo</span>
+        </button>
         <button
           onClick={() => setEditing({ color: null, initial: { b: brand || "", n: query.trim() } })}
           className="h-12 px-3 rounded-xl bg-brand-charcoal text-white text-sm font-bold flex items-center gap-1.5 shrink-0"
@@ -189,6 +187,7 @@ export default function ColorsView({ onMessage }) {
         </button>
       )}
 
+      {photoOpen && <PhotoMatch colors={colors} onPick={setOpen} onClose={() => setPhotoOpen(false)} />}
       {open && (
         <ColorDetail
           color={open}
