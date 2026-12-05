@@ -105,3 +105,7 @@ html.dark .google-cta-hint { color: #c9c4ba; }
 html.dark .rate-phone { background: rgba(197, 160, 89, 0.10); }
 html.dark .rate-phone-title { color: #f5f0e6; }
 html.dark .rate-phone-text { color: #c9c4ba; }
+
+/* sideways chip rows (Colors tab): scroll without a visible bar */
+.no-scrollbar { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

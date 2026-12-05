@@ -25,6 +25,7 @@ import { useOwner } from "./owner.js";
 import TechEditor from "./TechEditor.jsx";
 import { useTipRows, saveTechTip, deleteTechTip, tipKey } from "./tips.js";
 import { sortByName } from "./staff.js";
+import ColorsView from "./ColorsView.jsx";
 import { usePhones, savePhone, phoneKey, telHref, useShowCalls } from "./phones.js";
 import { useAvatars, saveAvatar, removeAvatar, nameKey } from "./avatars.js";
 
@@ -60,7 +61,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false); // owner: review settings (gear icon)
   const [message, setMessage] = useState("");
   // which screen: turn board or tip directory (kept in the link, e.g. .../#tips)
-  const tabFromHash = () => ({ "#tips": "tips", "#pay": "pay" })[window.location.hash] || "turns";
+  const tabFromHash = () => ({ "#tips": "tips", "#pay": "pay", "#colors": "colors" })[window.location.hash] || "turns";
   const [tab, setTab] = useState(tabFromHash);
   useEffect(() => {
     const onHash = () => setTab(tabFromHash());
@@ -523,8 +524,8 @@ export default function App() {
           </div>
         </div>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-2.5">
-          <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1 max-w-xs sm:max-w-md">
-            {[["turns", "Turns"], ["tips", canEdit ? "Tips & Reviews" : "Tips"], ["pay", "Pay"]].map(([key, label]) => (
+          <div className={`flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1 ${canEdit ? "max-w-md sm:max-w-xl" : "max-w-xs sm:max-w-md"}`}>
+            {[["turns", "Turns"], ["tips", canEdit ? "Tips & Reviews" : "Tips"], ["pay", "Pay"], ...(canEdit ? [["colors", "Colors"]] : [])].map(([key, label]) => (
               <button
                 key={key}
                 onClick={() => goTab(key)}
@@ -543,7 +544,11 @@ export default function App() {
         </div>
       </header>
 
-      {tab === "pay" ? (
+      {tab === "colors" && canEdit ? (
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 w-full flex-grow">
+          <ColorsView onMessage={notify} />
+        </main>
+      ) : tab === "pay" ? (
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-8 w-full flex-grow">
           <PayView pay={data.salonPay} isOwner={canEdit && isOwner} onSaveInfo={saveSalonPay} />
         </main>
