@@ -62,7 +62,8 @@ export default function ColorsView({ onMessage }) {
     else list.sort((a, b) => a[1].b.localeCompare(b[1].b) || a[1].n.localeCompare(b[1].n));
     return list.map(([, c]) => c);
   }, [colors, q, brand, family]);
-  const typoOnly = q.trim() && results.length > 0 && matchScore(results[0], q) <= 30;
+  // nothing typed matches exactly: say so, and the list below is the closest guesses (best first)
+  const typoOnly = q.trim() && results.length > 0 && matchScore(results[0], q) < 85;
 
   if (!colors) {
     return (
@@ -136,7 +137,7 @@ export default function ColorsView({ onMessage }) {
       )}
 
       <p className="text-xs text-brand-softSlate px-1">
-        {typoOnly ? <>No exact match. Did you mean one of these?</> : <>{results.length.toLocaleString()} colors</>}
+        {typoOnly ? <>No exact match. Closest names first — did you mean <b className="text-brand-charcoal">{results[0].n}</b>?</> : <>{results.length.toLocaleString()} colors</>}
       </p>
 
       <ul className="bg-white rounded-2xl border border-brand-borderLight divide-y divide-brand-borderLight overflow-hidden">

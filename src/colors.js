@@ -158,49 +158,134 @@ export async function removeColor(color) {
 }
 
 // ---------- search ----------
+// Forgiving search, like Google: typos, words heard rather than read ("bubel gum", "hazle nut"),
+// a wrong or missing word ("big apple rose" -> Big Apple Red), words in any order, brand words mixed in.
 export const norm = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const tight = (s) => norm(s).replace(/ /g, "");
 
+// typing mistakes count as 1 each: wrong letter, missing letter, extra letter, two letters swapped
 function editDistance(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2 = null;
   let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
     let best = i;
     for (let j = 1; j <= b.length; j++) {
       cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (prev2 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], prev2[j - 2] + 1);
       best = Math.min(best, cur[j]);
     }
     if (best > max) return max + 1;
+    prev2 = prev;
     prev = cur;
   }
   return prev[b.length];
 }
+const allowed = (len) => (len <= 2 ? 0 : len <= 5 ? 1 : len <= 8 ? 2 : 3);
 
-// score how well a shade matches what was typed (higher is better, 0 = no match)
+// how a word sounds (English spelling rules, simplified): "fuchsia" ~ "fusha", "ballet" ~ "bale", "mauve" ~ "mov"
+export function soundKey(w) {
+  let s = (w || "").toLowerCase().replace(/[^a-z]/g, "");
+  if (!s) return "";
+  s = s
+    .replace(/^kn|^gn|^pn|^wr/, (m) => m[1])
+    .replace(/tch/g, "ch").replace(/sch/g, "sk").replace(/ph/g, "f").replace(/gh(?![aeiou])/g, "")
+    .replace(/ck/g, "k").replace(/q/g, "k").replace(/x/g, "ks").replace(/wh/g, "w")
+    .replace(/sh|ch|sia|tia|tio/g, "S")
+    .replace(/c(?=[eiy])/g, "s").replace(/c/g, "k").replace(/g(?=[eiy])/g, "j").replace(/dg/g, "j")
+    .replace(/z/g, "s").replace(/v/g, "f").replace(/y/g, "i").replace(/et$/g, "e").replace(/([^aeiou])e$/g, "$1")
+    .replace(/(.)\1+/g, "$1");
+  const first = s[0];
+  const rest = s.slice(1).replace(/[aeiouhw]/g, "");
+  return (/[aeiou]/.test(first) ? "a" : first) + rest;
+}
+
+// words of a shade, prepared once per name
+const prepCache = new Map();
+function prep(c) {
+  const key = c.b + "|" + c.n + "|" + c.c;
+  let p = prepCache.get(key);
+  if (!p) {
+    const words = norm(c.n).split(" ").filter(Boolean);
+    p = {
+      words,
+      sounds: words.map(soundKey),
+      tight: words.join(""),
+      code: tight(c.c),
+      extra: norm([c.b, c.l, c.f].join(" ")).split(" ").filter(Boolean),
+    };
+    prepCache.set(key, p);
+  }
+  return p;
+}
+
+// 0..1: how well one typed word matches one word of the name
+function wordScore(q, qs, w, ws) {
+  if (q === w) return 1;
+  if (w.startsWith(q) && q.length >= 2) return 0.9 - Math.min(0.2, (w.length - q.length) * 0.02);
+  if (q.length >= 3 && qs && qs === ws) return 0.82;
+  const max = allowed(Math.max(q.length, w.length));
+  if (max) {
+    const d = editDistance(q, w, max);
+    if (d <= max) return 0.8 - d * 0.12;
+  }
+  if (q.length >= 4 && w.startsWith(q.slice(0, -1))) return 0.6;
+  if (q.length >= 3 && w.includes(q)) return 0.5;
+  if (q.length >= 4 && qs.length >= 3 && ws.startsWith(qs)) return 0.45;
+  return 0;
+}
+
+// score how well a shade matches what was typed: 100 = number match, ~95 = exact name, 0 = no match
 export function matchScore(c, q) {
   const qn = norm(q);
   if (!qn) return 1;
+  const p = prep(c);
   const qt = qn.replace(/ /g, "");
-  const name = norm(c.n);
-  const code = tight(c.c);
   const qCode = qt.replace(/^0+/, "");
-  if (code && (code === qt || code.replace(/^[a-z]*0*/, "") === qCode || code.replace(/^0+/, "") === qCode)) return 100;
-  if (name === qn) return 95;
-  if (name.startsWith(qn)) return 90;
-  const words = name.split(" ");
-  const qWords = qn.split(" ");
-  if (qWords.every((w) => words.some((x) => x.startsWith(w)))) return 80;
-  if (tight(c.n).includes(qt)) return 70;
-  if (code && code.startsWith(qt)) return 65;
-  const hay = norm([c.b, c.l, c.f].join(" "));
-  if (qWords.every((w) => hay.includes(w) || words.some((x) => x.startsWith(w)))) return 50;
-  // typos: "hazlenut" -> "Hazelnut"
-  if (qt.length >= 4) {
-    const max = qt.length >= 8 ? 2 : 1;
-    if (words.some((w) => editDistance(w, qt, max) <= max) || editDistance(tight(c.n), qt, max) <= max) return 30;
+  if (p.code && (p.code === qt || p.code.replace(/^[a-z]*0*/, "") === qCode || p.code.replace(/^0+/, "") === qCode)) return 100;
+  const name = p.words.join(" ");
+  if (name === qn) return 96;
+  if (name.startsWith(qn)) return 92;
+  if (qt.length >= 3 && p.tight.includes(qt)) return 85;
+
+  // whole name with a few typos or spaces in the wrong places: "hazle nut", "bubel gumpink"
+  const maxAll = allowed(qt.length);
+  let joined = 0;
+  if (maxAll && qt.length >= 5) {
+    const d = editDistance(qt, p.tight, maxAll);
+    if (d <= maxAll) joined = 80 - d * 5;
+    else if (soundKey(qt) === soundKey(p.tight)) joined = 70;
   }
-  return 0;
+  // word by word, also trying two typed words as one ("hazle nut" -> "hazlenut")
+  const base = qn.split(" ");
+  const variants = [base];
+  for (let i = 0; i + 1 < base.length; i++) variants.push([...base.slice(0, i), base[i] + base[i + 1], ...base.slice(i + 2)]);
+  let best = joined;
+  for (const qWords of variants) best = Math.max(best, wordsScore(p, qWords, qt));
+  return best;
+}
+
+function wordsScore(p, qWords, qt) {
+  let sum = 0, nameHits = 0;
+  const used = new Set();
+  for (const w of qWords) {
+    const ws = soundKey(w);
+    let best = 0, bi = -1;
+    p.words.forEach((x, i) => {
+      if (used.has(i)) return;
+      const sc = wordScore(w, ws, x, p.sounds[i]);
+      if (sc > best) { best = sc; bi = i; }
+    });
+    if (best > 0) { used.add(bi); nameHits++; sum += best; continue; }
+    if (p.extra.some((x) => x === w || (w.length >= 2 && x.startsWith(w)))) { sum += 0.7; continue; }
+    if (p.code && p.code.startsWith(w)) { sum += 0.7; continue; }
+  }
+  if (!nameHits) return !(p.code && p.code.startsWith(qt)) && sum >= qWords.length * 0.7 ? 35 : 0; // only brand / group words ("opi red")
+  const typedCover = sum / qWords.length; // how much of what was typed matched
+  const nameCover = used.size / p.words.length; // how much of the name was found
+  if (typedCover < 0.4) return 0;
+  return Math.round(20 + typedCover * 55 + nameCover * 10);
 }
 
 // similar shades by color (for "same color in another brand")
