@@ -1,21 +1,22 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette } from "lucide-react";
+import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles } from "lucide-react";
 import {
-  useColors, FAMILIES, FAMILY_NAMES, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor,
+  useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor,
 } from "./colors.js";
 
 // Colors tab (manager / owner only): type a shade name or number, see the brand, number and main color.
 const MAIN_BRANDS = ["DND", "OPI", "HANG", "SC", "essie"];
 const PAGE = 60;
 
-function Swatch({ hex, size = 40, className = "" }) {
+function Swatch({ hex, size = 40, finish = "", className = "" }) {
   const ok = /^[0-9a-f]{6}$/i.test(hex || "");
   return (
     <span
-      className={`shrink-0 rounded-full border border-black/10 inline-flex items-center justify-center text-[10px] text-slate-400 ${className}`}
+      className={`relative overflow-hidden shrink-0 rounded-full border border-black/10 inline-flex items-center justify-center text-[10px] text-slate-400 ${className}`}
       style={{ width: size, height: size, background: ok ? "#" + hex : "repeating-linear-gradient(45deg,#eee,#eee 4px,#f8f8f8 4px,#f8f8f8 8px)" }}
     >
       {ok ? null : "?"}
+      {finish && <span className={`sw-fx sw-${finish}`} aria-hidden="true" />}
     </span>
   );
 }
@@ -33,10 +34,11 @@ export default function ColorsView({ onMessage }) {
   const q = useDeferredValue(query);
   const [brand, setBrand] = useState("");
   const [family, setFamily] = useState("");
+  const [sparkleOnly, setSparkleOnly] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState(null); // shade shown in the detail popup
   const [editing, setEditing] = useState(null); // { color } or { color: null } for a new shade
-  useEffect(() => setLimit(PAGE), [q, brand, family]);
+  useEffect(() => setLimit(PAGE), [q, brand, family, sparkleOnly]);
 
   const brands = useMemo(() => {
     const set = new Set(MAIN_BRANDS);
@@ -55,13 +57,14 @@ export default function ColorsView({ onMessage }) {
     for (const c of colors) {
       if (brand && c.b !== brand) continue;
       if (family && c.f !== family) continue;
+      if (sparkleOnly && !c.g) continue;
       const s = matchScore(c, q);
       if (s > 0) list.push([s, c]);
     }
     if (q.trim()) list.sort((a, b) => b[0] - a[0] || a[1].n.localeCompare(b[1].n));
     else list.sort((a, b) => a[1].b.localeCompare(b[1].b) || a[1].n.localeCompare(b[1].n));
     return list.map(([, c]) => c);
-  }, [colors, q, brand, family]);
+  }, [colors, q, brand, family, sparkleOnly]);
   // nothing typed matches exactly: say so, and the list below is the closest guesses (best first)
   const typoOnly = q.trim() && results.length > 0 && matchScore(results[0], q) < 85;
 
@@ -116,6 +119,13 @@ export default function ColorsView({ onMessage }) {
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap pb-0.5">
+        <button
+          onClick={() => setSparkleOnly((v) => !v)}
+          className={`pl-1.5 pr-3 h-9 rounded-full text-sm font-semibold whitespace-nowrap border flex items-center gap-1.5 transition ${sparkleOnly ? "bg-brand-lightGold border-brand-gold text-brand-charcoal" : "bg-white text-brand-softSlate border-brand-borderLight"}`}
+        >
+          <Swatch hex="c9a54a" size={20} finish="glitter" />
+          Sparkle
+        </button>
         {FAMILIES.map(([f, dot]) => (
           <button
             key={f}
@@ -144,7 +154,7 @@ export default function ColorsView({ onMessage }) {
         {results.slice(0, limit).map((c) => (
           <li key={c.key}>
             <button onClick={() => setOpen(c)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left active:bg-brand-warmIvory">
-              <Swatch hex={c.h} />
+              <Swatch hex={c.h} finish={c.g} />
               <span className="flex-1 min-w-0">
                 <span className="block font-semibold text-brand-charcoal truncate">{c.n}</span>
                 <span className="block text-xs text-brand-softSlate truncate">
@@ -153,10 +163,19 @@ export default function ColorsView({ onMessage }) {
                   {lineText(c) && lineText(c) !== c.b && <> · {lineText(c)}</>}
                 </span>
               </span>
-              {c.f && (
-                <span className="text-[11px] font-semibold text-brand-softSlate flex items-center gap-1 shrink-0">
-                  <span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ background: familyDot(c.f) }} />
-                  {c.f}
+              {(c.f || c.g) && (
+                <span className="flex flex-col items-end gap-0.5 shrink-0">
+                  {c.f && (
+                    <span className="text-[11px] font-semibold text-brand-softSlate flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ background: familyDot(c.f) }} />
+                      {c.f}
+                    </span>
+                  )}
+                  {c.g && (
+                    <span className="text-[10px] font-bold text-brand-gold flex items-center gap-0.5">
+                      <Sparkles size={11} /> {finishLabel(c.g)}
+                    </span>
+                  )}
                 </span>
               )}
             </button>
@@ -223,7 +242,9 @@ function ColorDetail({ color: c, colors, onPick, onEdit, onClose }) {
   return (
     <Sheet onClose={onClose}>
       <div className="relative">
-        <div className="h-28 sm:h-32 rounded-t-3xl" style={{ background: c.h ? "#" + c.h : "#eee" }} />
+        <div className="relative overflow-hidden h-28 sm:h-32 rounded-t-3xl" style={{ background: c.h ? "#" + c.h : "#eee" }}>
+          {c.g && <span className={`sw-fx sw-${c.g} sw-big`} aria-hidden="true" />}
+        </div>
         <button onClick={onClose} className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 flex items-center justify-center text-brand-charcoal" aria-label="Close">
           <X size={18} />
         </button>
@@ -248,10 +269,13 @@ function ColorDetail({ color: c, colors, onPick, onEdit, onClose }) {
             <dt className="text-xs text-brand-softSlate">Line</dt>
             <dd className="font-semibold text-brand-charcoal mt-0.5">{lineText(c) || "—"}</dd>
           </div>
-          {c.t && (
+          {(c.g || c.t) && (
             <div className="rounded-xl bg-brand-warmIvory p-3 col-span-2">
               <dt className="text-xs text-brand-softSlate">Finish</dt>
-              <dd className="font-semibold text-brand-charcoal mt-0.5 capitalize">{c.t}</dd>
+              <dd className="font-semibold text-brand-charcoal mt-0.5 flex items-center gap-1.5">
+                {c.g && <Sparkles size={15} className="text-brand-gold" />}
+                {finishLabel(c.g) || <span className="capitalize">{c.t}</span>}
+              </dd>
             </div>
           )}
         </dl>
@@ -264,7 +288,7 @@ function ColorDetail({ color: c, colors, onPick, onEdit, onClose }) {
               {similar.map((x) => (
                 <li key={x.key}>
                   <button onClick={() => onPick(x)} className="w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left active:bg-brand-warmIvory">
-                    <Swatch hex={x.h} size={32} />
+                    <Swatch hex={x.h} size={32} finish={x.g} />
                     <span className="flex-1 min-w-0 text-sm">
                       <span className="block font-semibold text-brand-charcoal truncate">{x.n}</span>
                       <span className="block text-xs text-brand-softSlate">{x.b} {codeText(x)}</span>
@@ -299,6 +323,7 @@ function ColorEditor({ color, initial, brands, onClose, onMessage }) {
   const [name, setName] = useState(color?.n || initial?.n || "");
   const [hex, setHex] = useState(color?.h ? "#" + color.h : "");
   const [family, setFamily] = useState(color?.f || "");
+  const [finish, setFinish] = useState(color?.g || "");
   const familyTouched = useRef(Boolean(color?.f));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -314,7 +339,7 @@ function ColorEditor({ color, initial, brands, onClose, onMessage }) {
     setBusy(true);
     setError("");
     try {
-      await saveColor(color, { brand: brand.trim(), line, code: code.trim().replace(/^#/, ""), name: name.trim(), hex, family });
+      await saveColor(color, { brand: brand.trim(), line, code: code.trim().replace(/^#/, ""), name: name.trim(), hex, family, finish });
       onMessage?.(isNew ? "Color added." : "Color saved.");
       onClose();
     } catch (e) {
@@ -383,6 +408,14 @@ function ColorEditor({ color, initial, brands, onClose, onMessage }) {
             </select>
           </label>
         </div>
+
+        <label className="block">
+          <span className="text-xs font-semibold text-brand-softSlate">Sparkle</span>
+          <select value={finish} onChange={(e) => setFinish(e.target.value)} className={field}>
+            <option value="">None (plain / creme)</option>
+            {FINISHES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
 
         {error && <p className="text-sm text-rose-600">{error}</p>}
 

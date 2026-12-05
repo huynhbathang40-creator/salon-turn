@@ -12,6 +12,9 @@ export const FAMILIES = [
   ["Green", "#2e7d32"], ["Blue", "#1e63c4"], ["Purple", "#7b3fa0"], ["Brown", "#7b4a2e"],
   ["Nude", "#e3c3a8"], ["White", "#f7f5f2"], ["Gray", "#9e9e9e"], ["Black", "#1b1b1b"],
 ];
+// sparkly finishes (only these get the sparkle look; plain creme / jelly / sheer shades stay flat)
+export const FINISHES = [["glitter", "Glitter"], ["shimmer", "Shimmer"], ["cateye", "Cat eye"], ["metallic", "Chrome / metallic"]];
+export const finishLabel = (g) => (FINISHES.find(([k]) => k === g) || [])[1] || "";
 export const FAMILY_NAMES = FAMILIES.map(([n]) => n);
 export const familyDot = (f) => (FAMILIES.find(([n]) => n === f) || [null, "#ccc"])[1];
 
@@ -65,7 +68,7 @@ const emit = () => listeners.forEach((fn) => fn({}));
 async function loadCustom() {
   try {
     const sb = await getClient();
-    const { data, error } = await sb.from("polish_colors").select("id,base_key,brand,line,code,name,hex,family,hidden").order("updated_at");
+    const { data, error } = await sb.from("polish_colors").select("id,base_key,brand,line,code,name,hex,family,finish,hidden").order("updated_at");
     if (error) throw error;
     custom = data;
     loadError = false;
@@ -98,7 +101,7 @@ function merged() {
   const fromRow = (r, base) => ({
     ...(base || {}),
     b: r.brand, l: r.line || "", c: r.code || "", n: r.name, h: (r.hex || "").replace("#", ""),
-    f: r.family || familyFromHex(r.hex), key: r.base_key || "id:" + r.id, id: r.id, edited: true,
+    f: r.family || familyFromHex(r.hex), g: r.finish || "", key: r.base_key || "id:" + r.id, id: r.id, edited: true,
   });
   const list = [];
   for (const c of builtIn) {
@@ -126,14 +129,14 @@ function clean(e) {
 }
 
 // color: the shade being edited (built-in or saved), or null for a new one
-export async function saveColor(color, { brand, line, code, name, hex, family }, hidden = false) {
+export async function saveColor(color, { brand, line, code, name, hex, family, finish }, hidden = false) {
   const sb = await getClient();
   const { error } = await sb.rpc("save_polish_color", {
     p_token: getToken(),
     p_id: color?.id || null,
     p_base_key: color?.id ? null : color?.key || null,
     p_brand: brand, p_line: line || "", p_code: code || "", p_name: name,
-    p_hex: (hex || "").replace("#", ""), p_family: family || "", p_hidden: hidden,
+    p_hex: (hex || "").replace("#", ""), p_family: family || "", p_hidden: hidden, p_finish: finish || "",
   });
   if (error) {
     if (/not_manager/.test(error.message)) lostManager();
@@ -153,7 +156,7 @@ export async function removeColor(color) {
     }
     await loadCustom();
   } else {
-    await saveColor(color, { brand: color.b, line: color.l, code: color.c, name: color.n, hex: color.h, family: color.f }, true);
+    await saveColor(color, { brand: color.b, line: color.l, code: color.c, name: color.n, hex: color.h, family: color.f, finish: color.g }, true);
   }
 }
 
@@ -204,7 +207,7 @@ export function soundKey(w) {
 // words of a shade, prepared once per name
 const prepCache = new Map();
 function prep(c) {
-  const key = c.b + "|" + c.n + "|" + c.c;
+  const key = c.b + "|" + c.n + "|" + c.c + "|" + (c.g || "");
   let p = prepCache.get(key);
   if (!p) {
     const words = norm(c.n).split(" ").filter(Boolean);
@@ -213,7 +216,7 @@ function prep(c) {
       sounds: words.map(soundKey),
       tight: words.join(""),
       code: tight(c.c),
-      extra: norm([c.b, c.l, c.f].join(" ")).split(" ").filter(Boolean),
+      extra: norm([c.b, c.l, c.f, c.g, c.g === "cateye" ? "cat eye magnetic" : c.g ? "sparkle" : ""].join(" ")).split(" ").filter(Boolean),
     };
     prepCache.set(key, p);
   }
