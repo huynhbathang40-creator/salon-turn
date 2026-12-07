@@ -131,7 +131,7 @@ export default function ColorsView({ onMessage }) {
   const needCount = supplies.filter((x) => x.status > 0).length + colors.filter(isOut).length;
   const switcher = (
     <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
-      {[["colors", "Colors"], ["supplies", "Supplies & shopping"]].map(([k, l]) => (
+      {[["colors", "Colors"], ["supplies", "Out of stock"]].map(([k, l]) => (
         <button key={k} onClick={() => setView(k)} className={`flex-1 h-10 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${view === k ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}>
           {l}
           {k === "supplies" && needCount > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center justify-center">{needCount}</span>}
@@ -214,10 +214,10 @@ export default function ColorsView({ onMessage }) {
           Sparkle
         </button>
         <button
-          onClick={() => setOutOnly((v) => !v)}
-          className={`px-3 h-9 rounded-full text-sm font-semibold whitespace-nowrap border flex items-center gap-1.5 transition ${outOnly ? "bg-rose-600 text-white border-rose-600" : "bg-white text-rose-600 border-rose-200"}`}
+          onClick={() => setView("supplies")}
+          className={`px-3 h-9 rounded-full text-sm font-semibold whitespace-nowrap border flex items-center gap-1.5 transition bg-white text-rose-600 border-rose-200`}
         >
-          <span className={`w-4 h-4 rounded-[5px] text-[10px] font-black flex items-center justify-center ${outOnly ? "bg-white text-rose-600" : "bg-rose-600 text-white"}`}>!</span>
+          <span className="w-4 h-4 rounded-[5px] text-[10px] font-black flex items-center justify-center bg-rose-600 text-white">!</span>
           Out of stock
         </button>
         {FAMILIES.map(([f, dot]) => (

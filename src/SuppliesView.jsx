@@ -70,11 +70,21 @@ function SupplyRow({ item, onMessage }) {
 export default function SuppliesView({ colors, onMessage }) {
   const supplies = useSupplies();
   const [name, setName] = useState("");
+  const [buy, setBuy] = useState("");
   const [copied, setCopied] = useState(false);
 
   const sorted = useMemo(() => [...supplies].sort((a, b) => b.status - a.status || a.name.localeCompare(b.name)), [supplies]);
   const needSupplies = sorted.filter((s) => s.status > 0);
   const outColors = useMemo(() => (colors || []).filter(isOut).sort((a, b) => a.b.localeCompare(b.b) || String(a.c).localeCompare(String(b.c), undefined, { numeric: true })), [colors]);
+
+  // "write down something to buy": new item (or an existing one) goes straight onto the list as Out
+  async function addToBuy() {
+    const v = buy.trim();
+    if (!v) return;
+    setBuy("");
+    const old = supplies.find((s) => s.name.toLowerCase() === v.toLowerCase());
+    try { await saveSupply(old || null, old ? { status: 2 } : { name: v, note: "", status: 2 }); } catch (e) { onMessage?.(e.message); }
+  }
 
   async function add(n) {
     const v = (n ?? name).trim();
@@ -113,15 +123,24 @@ export default function SuppliesView({ colors, onMessage }) {
       {/* shopping list */}
       <section className="rounded-2xl border-2 border-rose-200 bg-rose-50/60 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-lg font-bold text-rose-700 flex items-center gap-2"><ShoppingCart size={20} /> Need to buy</h3>
+          <h3 className="text-base sm:text-lg font-bold text-rose-700 flex items-center gap-2 min-w-0"><ShoppingCart size={20} className="shrink-0" /> Need to buy</h3>
           {(needSupplies.length > 0 || outColors.length > 0) && (
-            <button onClick={copy} className="h-9 px-3 rounded-xl bg-white border border-rose-200 text-sm font-bold text-rose-700 flex items-center gap-1.5">
+            <button onClick={copy} className="h-9 px-3 rounded-xl bg-white border border-rose-200 text-sm font-bold text-rose-700 flex items-center gap-1.5 whitespace-nowrap shrink-0">
               {copied ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy list</>}
             </button>
           )}
         </div>
+        <form onSubmit={(e) => { e.preventDefault(); addToBuy(); }} className="flex gap-2">
+          <input
+            value={buy}
+            onChange={(e) => setBuy(e.target.value)}
+            placeholder="Write something to buy"
+            className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-rose-200 bg-white text-base text-brand-charcoal focus:outline-none focus:border-rose-400"
+          />
+          <button type="submit" disabled={!buy.trim()} className="h-11 px-3 rounded-xl bg-rose-600 text-white font-bold flex items-center gap-1 disabled:opacity-40"><Plus size={18} /> Add</button>
+        </form>
         {needSupplies.length === 0 && outColors.length === 0 && (
-          <p className="text-sm text-brand-softSlate">Nothing to buy. Mark a supply Low / Out, or a color's G / R / D as out, and it shows here.</p>
+          <p className="text-sm text-brand-softSlate">Nothing to buy. Write something above, mark a supply Low / Out below, or a color's G / R / D as out in Colors.</p>
         )}
         {needSupplies.length > 0 && (
           <ul className="bg-white rounded-xl border border-rose-100 divide-y divide-rose-50">
@@ -158,13 +177,13 @@ export default function SuppliesView({ colors, onMessage }) {
 
       {/* supplies */}
       <section className="space-y-3">
-        <h3 className="text-lg font-bold text-brand-charcoal">Supplies</h3>
+        <h3 className="text-lg font-bold text-brand-charcoal">All supplies</h3>
         <form onSubmit={(e) => { e.preventDefault(); add(); }} className="flex gap-2">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Add a supply (e.g. White powder)"
-            className="flex-1 h-11 px-3 rounded-xl border border-brand-borderLight bg-white text-base text-brand-charcoal focus:outline-none focus:border-brand-gold"
+            className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-brand-borderLight bg-white text-base text-brand-charcoal focus:outline-none focus:border-brand-gold"
           />
           <button type="submit" disabled={!name.trim()} className="h-11 px-3 rounded-xl bg-brand-charcoal text-white font-bold flex items-center gap-1 disabled:opacity-40"><Plus size={18} /> Add</button>
         </form>
