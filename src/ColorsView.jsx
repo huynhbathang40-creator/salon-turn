@@ -47,6 +47,7 @@ export default function ColorsView({ onMessage }) {
   const [family, setFamily] = useState("");
   const [sparkleOnly, setSparkleOnly] = useState(false);
   const [outOnly, setOutOnly] = useState(false);
+  const [pinned, setPinned] = useState(() => new Map()); // key -> section it had before being changed here
   const [sort, setSortState] = useState(() => { try { return localStorage.getItem(SORT_KEY) || "auto"; } catch { return "auto"; } });
   const setSort = (v) => { setSortState(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* ignore */ } };
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -56,7 +57,7 @@ export default function ColorsView({ onMessage }) {
   const [editing, setEditing] = useState(null); // { color } or { color: null } for a new shade
   const [photoOpen, setPhotoOpen] = useState(false); // "Match from photo" panel
   const [aiOpen, setAiOpen] = useState(false); // AI helper panel
-  useEffect(() => { setLimit(PAGE); setLimitOut(20); }, [q, brand, family, sparkleOnly, outOnly]);
+  useEffect(() => { setLimit(PAGE); setLimitOut(20); setPinned(new Map()); }, [q, brand, family, sparkleOnly, outOnly, sort]);
 
   const brands = useMemo(() => {
     const set = new Set(MAIN_BRANDS);
@@ -93,11 +94,24 @@ export default function ColorsView({ onMessage }) {
     return list.map(([, c]) => c);
   }, [colors, q, brand, family, sparkleOnly, outOnly, sort]);
   const hasStock = stockCount() > 0;
-  const inList = hasStock ? results.filter(inSalon) : results;
-  const outList = hasStock ? results.filter((c) => !inSalon(c)) : [];
+  // a color changed from the list keeps its place until the search or filters change,
+  // so the row doesn't jump away while you tap G, R, D one after the other
+  const placed = (c) => (pinned.has(c.key) ? pinned.get(c.key) : inSalon(c));
+  const inList = hasStock ? results.filter(placed) : results;
+  const outList = hasStock ? results.filter((c) => !placed(c)) : [];
 
   const filtered = Boolean(q.trim() || brand || family || sparkleOnly || outOnly);
   const change = (list, ch) => setStock(list, ch).catch((e) => onMessage?.(e.message));
+  // tap on a row's G / R / D. First tap on a color the salon doesn't carry at all marks all three as "have"
+  // (the salon usually carries a shade in every type); after that each letter changes on its own.
+  function rowChange(c, ch) {
+    const was = inSalon(c); // read before the change below updates it
+    if (!pinned.has(c.key)) setPinned((m) => (m.has(c.key) ? m : new Map(m).set(c.key, was)));
+    if (!was) {
+      change([c], { gel: 1, reg: 1, dip: 1 });
+      onMessage?.(`${c.n}: Gel, Regular and Dip marked. Tap a letter to change one.`);
+    } else change([c], ch);
+  }
   // nothing typed matches exactly: say so, and the list below is the closest guesses (best first)
   const typoOnly = sort === "auto" && q.trim() && results.length > 0 && matchScore(results[0], q) < 85;
 
@@ -205,7 +219,7 @@ export default function ColorsView({ onMessage }) {
         <span className="flex items-center gap-1"><StockChip state={1} letter="" small /> have</span>
         <span className="flex items-center gap-1"><StockChip state={2} letter="" small /> out</span>
         <span className="flex items-center gap-1"><StockChip state={0} letter="" small /> not carried</span>
-        <span>· tap a letter to change</span>
+        <span>· first tap marks all 3, then tap a letter to change it</span>
       </div>
 
       <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
@@ -232,7 +246,7 @@ export default function ColorsView({ onMessage }) {
       )}
       <ul className="bg-white rounded-2xl border border-brand-borderLight divide-y divide-brand-borderLight overflow-hidden">
         {inList.slice(0, limit).map((c) => (
-          <ColorRow key={c.key} c={c} dim={false} onOpen={() => setOpen(c)} onChange={(ch) => change([c], ch)} />
+          <ColorRow key={c.key} c={c} dim={false} onOpen={() => setOpen(c)} onChange={(ch) => rowChange(c, ch)} />
         ))}
         {inList.length === 0 && (
           <li className="px-4 py-8 text-center text-sm text-brand-softSlate">{hasStock ? "The salon has none of these." : "No colors found."}</li>
@@ -251,7 +265,7 @@ export default function ColorsView({ onMessage }) {
           </h4>
           <ul className="bg-slate-50 rounded-2xl border border-dashed border-slate-300 divide-y divide-slate-200 overflow-hidden">
             {outList.slice(0, limitOut).map((c) => (
-              <ColorRow key={c.key} c={c} dim onOpen={() => setOpen(c)} onChange={(ch) => change([c], ch)} />
+              <ColorRow key={c.key} c={c} dim={!inSalon(c)} onOpen={() => setOpen(c)} onChange={(ch) => rowChange(c, ch)} />
             ))}
           </ul>
           {outList.length > limitOut && (
