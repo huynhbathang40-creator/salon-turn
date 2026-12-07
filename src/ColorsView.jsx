@@ -7,6 +7,8 @@ import {
 import Swatch from "./Swatch.jsx";
 import PhotoMatch from "./PhotoMatch.jsx";
 import ColorsAI from "./ColorsAI.jsx";
+import SuppliesView from "./SuppliesView.jsx";
+import { useSupplies } from "./supplies.js";
 
 // Colors tab (manager / owner only): type a shade name or number, see the brand, number and main color.
 const MAIN_BRANDS = ["DND", "OPI", "HANG", "SC", "essie"];
@@ -47,6 +49,9 @@ export default function ColorsView({ onMessage }) {
   const [family, setFamily] = useState("");
   const [sparkleOnly, setSparkleOnly] = useState(false);
   const [outOnly, setOutOnly] = useState(false);
+  const [view, setViewState] = useState(() => { try { return localStorage.getItem("salon-turn-colors-view") || "colors"; } catch { return "colors"; } });
+  const setView = (v) => { setViewState(v); try { localStorage.setItem("salon-turn-colors-view", v); } catch { /* ignore */ } };
+  const supplies = useSupplies();
   const [pinned, setPinned] = useState(() => new Map()); // key -> section it had before being changed here
   const [sort, setSortState] = useState(() => { try { return localStorage.getItem(SORT_KEY) || "auto"; } catch { return "auto"; } });
   const setSort = (v) => { setSortState(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* ignore */ } };
@@ -123,8 +128,29 @@ export default function ColorsView({ onMessage }) {
     );
   }
 
+  const needCount = supplies.filter((x) => x.status > 0).length + colors.filter(isOut).length;
+  const switcher = (
+    <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
+      {[["colors", "Colors"], ["supplies", "Supplies & shopping"]].map(([k, l]) => (
+        <button key={k} onClick={() => setView(k)} className={`flex-1 h-10 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${view === k ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}>
+          {l}
+          {k === "supplies" && needCount > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center justify-center">{needCount}</span>}
+        </button>
+      ))}
+    </div>
+  );
+  if (view === "supplies") {
+    return (
+      <div className="max-w-3xl mx-auto space-y-4">
+        {switcher}
+        <SuppliesView colors={colors} onMessage={onMessage} />
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-3xl mx-auto space-y-3">
+      {switcher}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
