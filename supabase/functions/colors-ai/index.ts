@@ -1,0 +1,104 @@
+// Colors tab AI helper: turns a manager's request ("mark HANG 001 to 048 have gel and dip",
+// "DND 607 dip is out") into a plan. The app shows the plan and only changes stock after the
+// manager taps Confirm. Uses Google Gemini (free tier); key in the GEMINI_API_KEY secret.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const STATE = { type: "string", enum: ["keep", "have", "out", "none"] };
+const schema = {
+  type: "object",
+  properties: {
+    reply: { type: "string", description: "Short answer to the manager, in the language they wrote in." },
+    actions: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          type: { type: "string", enum: ["set_stock", "search"] },
+          brand: { type: "string", description: "Brand exactly as in the brand list, or empty for any brand." },
+          all: { type: "boolean", description: "True only when the request covers every color of the brand." },
+          codes: { type: "array", items: { type: "string" }, description: "Single color numbers / codes." },
+          ranges: {
+            type: "array",
+            items: { type: "object", properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] },
+          },
+          names: { type: "array", items: { type: "string" }, description: "Color names when the request names colors instead of numbers." },
+          gel: STATE,
+          reg: STATE,
+          dip: STATE,
+          query: { type: "string", description: "For search: what to look for." },
+        },
+        required: ["type"],
+      },
+    },
+  },
+  required: ["reply", "actions"],
+};
+
+function instructions(brands: { name: string; count: number; examples: string[] }[]) {
+  return `You help the manager of a nail salon keep track of which polish colors the salon has.
+Every color has a brand, a number/code and a name, and comes in three product types:
+- gel = gel polish ("gel", "sơn gel")
+- reg = regular polish ("regular", "lacquer", "nail polish", "sơn thường", "sơn nước")
+- dip = dip powder ("dip", "powder", "bột", "bột nhúng")
+Stock state of each type: "have" (có, còn, có hàng, mới nhập), "out" (hết, hết hàng, sold out),
+"none" (không bán, không có loại đó, bỏ, xoá khỏi tiệm), "keep" (not mentioned: leave as it is).
+If the manager says the salon has a color but names no type, use have for gel, reg and dip.
+If they say a color is out but name no type, use out for gel, reg and dip.
+
+Brands in the app (name: number of colors, example codes):
+${brands.map((b) => `- ${b.name}: ${b.count} colors, e.g. ${b.examples.join(", ")}`).join("\n")}
+Brand names may be typed loosely ("hang", "honey", "honeys nail", "dnd", "opi") — map them to the list.
+"từ 1 tới 48" / "001-048" / "1 to 48" is a range; "601, 607 và 610" are codes.
+Only plan what was asked. If the request is unclear or not about colors, ask a short question in
+"reply" and return no actions. Write "reply" in the manager's language (usually Vietnamese), one or
+two short sentences saying what will change; the app shows the exact colors for confirmation.
+Use "search" when they only want to find or see colors (e.g. "tìm màu đỏ có nhũ của DND").`;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  try {
+    const { token, message, brands } = await req.json();
+    if (!message || typeof message !== "string" || message.length > 1000) return json({ error: "Type a request (up to 1000 characters)." }, 400);
+
+    // managers only (same PIN session as the rest of the app)
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
+    const { data: ok } = await sb.rpc("manager_check", { p_token: token });
+    if (!ok) return json({ error: "not_manager" }, 403);
+
+    const key = Deno.env.get("GEMINI_API_KEY");
+    if (!key) return json({ error: "AI is not set up yet (GEMINI_API_KEY missing)." }, 503);
+
+    const r = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: instructions(Array.isArray(brands) ? brands.slice(0, 30) : []) }] },
+          contents: [{ role: "user", parts: [{ text: message }] }],
+          generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0 },
+        }),
+      },
+    );
+    if (!r.ok) {
+      const t = await r.text();
+      console.error(r.status, t);
+      return json({ error: r.status === 429 ? "AI is busy (free limit reached). Try again in a minute." : "AI could not answer. Try again." }, 502);
+    }
+    const out = await r.json();
+    const text = out?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "{}";
+    return json(JSON.parse(text));
+  } catch (e) {
+    console.error(e);
+    return json({ error: "AI could not answer. Try again." }, 500);
+  }
+});

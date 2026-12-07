@@ -80,46 +80,61 @@ async function loadCustom() {
   emit();
 }
 
-// ---------- which shades the salon has ----------
-const STOCK_KEY = "salon-turn-polish-stock-v1";
-let stock = (() => { try { return new Set(JSON.parse(localStorage.getItem(STOCK_KEY) || "[]")); } catch { return new Set(); } })();
+// ---------- which shades the salon has, per product type ----------
+// state per type: 0 = salon doesn't carry it, 1 = have it, 2 = carried but out (needs reordering)
+export const TYPES = [["gel", "Gel", "G"], ["reg", "Regular", "R"], ["dip", "Dip", "D"]];
+const STOCK_KEY = "salon-turn-polish-stock-v2";
+let stock = (() => { try { return new Map(JSON.parse(localStorage.getItem(STOCK_KEY) || "[]")); } catch { return new Map(); } })();
+const saveStockCache = () => { try { localStorage.setItem(STOCK_KEY, JSON.stringify([...stock])); } catch { /* ignore */ } };
 async function loadStock() {
   try {
     const sb = await getClient();
-    const keys = [];
+    const rows = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from("polish_stock").select("key").range(from, from + 999);
+      const { data, error } = await sb.from("polish_stock").select("key,gel,reg,dip").range(from, from + 999);
       if (error) throw error;
-      keys.push(...data.map((r) => r.key));
+      rows.push(...data);
       if (data.length < 1000) break;
     }
-    stock = new Set(keys);
-    try { localStorage.setItem(STOCK_KEY, JSON.stringify(keys)); } catch { /* ignore */ }
+    stock = new Map(rows.map((r) => [r.key, { gel: r.gel, reg: r.reg, dip: r.dip }]));
+    saveStockCache();
   } catch (e) {
     console.error(e);
   }
   emit();
 }
+const NONE = { gel: 0, reg: 0, dip: 0 };
+export const stockOf = (c) => stock.get(c.key) || NONE;
 export const inSalon = (c) => stock.has(c.key);
+export const isOut = (c) => { const s = stock.get(c.key); return Boolean(s && (s.gel === 2 || s.reg === 2 || s.dip === 2)); };
 export const stockCount = () => stock.size;
 
-// mark / unmark shades as "the salon has it" (changes show right away, then sync to every device)
-export async function setInSalon(list, value) {
+// change stock for one or many shades; change = { gel?, reg?, dip? } (a type left out stays as it is).
+// Shows right away, then syncs to every device.
+export async function setStock(list, change) {
   const keys = list.map((c) => c.key);
-  const before = new Set(stock);
-  keys.forEach((k) => (value ? stock.add(k) : stock.delete(k)));
+  const before = new Map(stock);
+  for (const k of keys) {
+    const next = { ...(stock.get(k) || NONE) };
+    for (const [t] of TYPES) if (change[t] !== undefined && change[t] !== null) next[t] = change[t];
+    if (next.gel || next.reg || next.dip) stock.set(k, next);
+    else stock.delete(k);
+  }
   emit();
   if (!hasCloud) return;
   try {
     const sb = await getClient();
     for (let i = 0; i < keys.length; i += 1000) {
-      const { error } = await sb.rpc("set_polish_stock", { p_token: getToken(), p_keys: keys.slice(i, i + 1000), p_in: value });
+      const { error } = await sb.rpc("set_polish_stock", {
+        p_token: getToken(), p_keys: keys.slice(i, i + 1000),
+        p_gel: change.gel ?? null, p_reg: change.reg ?? null, p_dip: change.dip ?? null,
+      });
       if (error) {
         if (/not_manager/.test(error.message)) lostManager();
         throw new Error(clean(error));
       }
     }
-    try { localStorage.setItem(STOCK_KEY, JSON.stringify([...stock])); } catch { /* ignore */ }
+    saveStockCache();
   } catch (e) {
     stock = before;
     emit();
