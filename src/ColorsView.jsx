@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles, ImagePlus, Check, Store, Bot } from "lucide-react";
+import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles, ImagePlus, Check, Store, Bot, ArrowUpDown } from "lucide-react";
 import {
   useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor, inSalon, setStock, stockCount, stockOf, isOut, TYPES,
 } from "./colors.js";
@@ -11,6 +11,26 @@ import ColorsAI from "./ColorsAI.jsx";
 // Colors tab (manager / owner only): type a shade name or number, see the brand, number and main color.
 const MAIN_BRANDS = ["DND", "OPI", "HANG", "SC", "essie"];
 const PAGE = 60;
+
+// sort choices for the list ("auto" = best match first when typing, otherwise by brand then number)
+const SORTS = [
+  ["auto", "Best match"],
+  ["num-asc", "Number: low → high"],
+  ["num-desc", "Number: high → low"],
+  ["name-asc", "Name: A → Z"],
+  ["name-desc", "Name: Z → A"],
+];
+const SORT_KEY = "salon-turn-colors-sort";
+// number part of a code for sorting: "N25" -> ["N", 25], "607" -> ["", 607]; no code sorts last
+function codeParts(c) {
+  const m = String(c.c || "").toUpperCase().match(/^([A-Z]*)\s*0*(\d+)/);
+  return m ? [m[1], parseInt(m[2], 10)] : null;
+}
+function byNumber(a, b) {
+  const x = codeParts(a), y = codeParts(b);
+  if (!x || !y) return x ? -1 : y ? 1 : 0;
+  return x[0].localeCompare(y[0]) || x[1] - y[1];
+}
 
 const codeText = (c) => (c.c ? "#" + c.c : "");
 const lineText = (c) => {
@@ -27,6 +47,8 @@ export default function ColorsView({ onMessage }) {
   const [family, setFamily] = useState("");
   const [sparkleOnly, setSparkleOnly] = useState(false);
   const [outOnly, setOutOnly] = useState(false);
+  const [sort, setSortState] = useState(() => { try { return localStorage.getItem(SORT_KEY) || "auto"; } catch { return "auto"; } });
+  const setSort = (v) => { setSortState(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* ignore */ } };
   const [bulkOpen, setBulkOpen] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   const [limitOut, setLimitOut] = useState(20);
@@ -58,10 +80,18 @@ export default function ColorsView({ onMessage }) {
       const s = matchScore(c, q);
       if (s > 0) list.push([s, c]);
     }
-    if (q.trim()) list.sort((a, b) => b[0] - a[0] || a[1].n.localeCompare(b[1].n));
-    else list.sort((a, b) => a[1].b.localeCompare(b[1].b) || a[1].n.localeCompare(b[1].n));
+    const name = (a, b) => a.n.localeCompare(b.n, undefined, { sensitivity: "base", numeric: true });
+    const cmp = {
+      "num-asc": (a, b) => a[1].b.localeCompare(b[1].b) || byNumber(a[1], b[1]) || name(a[1], b[1]),
+      "num-desc": (a, b) => a[1].b.localeCompare(b[1].b) || byNumber(b[1], a[1]) || name(a[1], b[1]),
+      "name-asc": (a, b) => name(a[1], b[1]) || a[1].b.localeCompare(b[1].b),
+      "name-desc": (a, b) => name(b[1], a[1]) || a[1].b.localeCompare(b[1].b),
+    }[sort];
+    if (cmp) list.sort(cmp);
+    else if (q.trim()) list.sort((a, b) => b[0] - a[0] || name(a[1], b[1]));
+    else list.sort((a, b) => a[1].b.localeCompare(b[1].b) || byNumber(a[1], b[1]) || name(a[1], b[1]));
     return list.map(([, c]) => c);
-  }, [colors, q, brand, family, sparkleOnly, outOnly]);
+  }, [colors, q, brand, family, sparkleOnly, outOnly, sort]);
   const hasStock = stockCount() > 0;
   const inList = hasStock ? results.filter(inSalon) : results;
   const outList = hasStock ? results.filter((c) => !inSalon(c)) : [];
@@ -69,7 +99,7 @@ export default function ColorsView({ onMessage }) {
   const filtered = Boolean(q.trim() || brand || family || sparkleOnly || outOnly);
   const change = (list, ch) => setStock(list, ch).catch((e) => onMessage?.(e.message));
   // nothing typed matches exactly: say so, and the list below is the closest guesses (best first)
-  const typoOnly = q.trim() && results.length > 0 && matchScore(results[0], q) < 85;
+  const typoOnly = sort === "auto" && q.trim() && results.length > 0 && matchScore(results[0], q) < 85;
 
   if (!colors) {
     return (
@@ -179,7 +209,13 @@ export default function ColorsView({ onMessage }) {
       </div>
 
       <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
-        <p className="text-xs text-brand-softSlate">
+        <label className="h-8 pl-2 pr-1 rounded-lg border border-brand-borderLight bg-white flex items-center gap-1 text-xs font-bold text-brand-charcoal">
+          <ArrowUpDown size={14} />
+          <select value={sort} onChange={(e) => setSort(e.target.value)} className="bg-transparent text-xs font-bold text-brand-charcoal focus:outline-none pr-1" aria-label="Sort">
+            {SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
+        <p className="text-xs text-brand-softSlate flex-1">
           {typoOnly ? <>No exact match. Closest names first — did you mean <b className="text-brand-charcoal">{results[0].n}</b>?</> : <>{results.length.toLocaleString()} colors</>}
         </p>
         {filtered && results.length > 0 && (
