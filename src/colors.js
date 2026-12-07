@@ -80,18 +80,71 @@ async function loadCustom() {
   emit();
 }
 
+// ---------- which shades the salon has ----------
+const STOCK_KEY = "salon-turn-polish-stock-v1";
+let stock = (() => { try { return new Set(JSON.parse(localStorage.getItem(STOCK_KEY) || "[]")); } catch { return new Set(); } })();
+async function loadStock() {
+  try {
+    const sb = await getClient();
+    const keys = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from("polish_stock").select("key").range(from, from + 999);
+      if (error) throw error;
+      keys.push(...data.map((r) => r.key));
+      if (data.length < 1000) break;
+    }
+    stock = new Set(keys);
+    try { localStorage.setItem(STOCK_KEY, JSON.stringify(keys)); } catch { /* ignore */ }
+  } catch (e) {
+    console.error(e);
+  }
+  emit();
+}
+export const inSalon = (c) => stock.has(c.key);
+export const stockCount = () => stock.size;
+
+// mark / unmark shades as "the salon has it" (changes show right away, then sync to every device)
+export async function setInSalon(list, value) {
+  const keys = list.map((c) => c.key);
+  const before = new Set(stock);
+  keys.forEach((k) => (value ? stock.add(k) : stock.delete(k)));
+  emit();
+  if (!hasCloud) return;
+  try {
+    const sb = await getClient();
+    for (let i = 0; i < keys.length; i += 1000) {
+      const { error } = await sb.rpc("set_polish_stock", { p_token: getToken(), p_keys: keys.slice(i, i + 1000), p_in: value });
+      if (error) {
+        if (/not_manager/.test(error.message)) lostManager();
+        throw new Error(clean(error));
+      }
+    }
+    try { localStorage.setItem(STOCK_KEY, JSON.stringify([...stock])); } catch { /* ignore */ }
+  } catch (e) {
+    stock = before;
+    emit();
+    throw e;
+  }
+}
+
 let started = false;
 function start() {
   loadBuiltIn();
   if (started || !hasCloud) return;
   started = true;
   loadCustom();
+  loadStock();
+  getClient().then((sb) =>
+    sb.channel("polish-stock")
+      .on("postgres_changes", { event: "*", schema: "public", table: "polish_stock" }, () => loadStock())
+      .subscribe()
+  );
   getClient().then((sb) =>
     sb.channel("polish-colors")
       .on("postgres_changes", { event: "*", schema: "public", table: "polish_colors" }, () => loadCustom())
       .subscribe()
   );
-  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && loadCustom());
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { loadCustom(); loadStock(); } });
 }
 
 function merged() {

@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles, ImagePlus } from "lucide-react";
+import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles, ImagePlus, Check, Store } from "lucide-react";
 import {
-  useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor,
+  useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor, inSalon, setInSalon, stockCount,
 } from "./colors.js";
 
 import Swatch from "./Swatch.jsx";
@@ -26,10 +26,12 @@ export default function ColorsView({ onMessage }) {
   const [family, setFamily] = useState("");
   const [sparkleOnly, setSparkleOnly] = useState(false);
   const [limit, setLimit] = useState(PAGE);
+  const [limitOut, setLimitOut] = useState(20);
+  const [bulk, setBulk] = useState(""); // "in" / "out" waiting for a second tap to confirm
   const [open, setOpen] = useState(null); // shade shown in the detail popup
   const [editing, setEditing] = useState(null); // { color } or { color: null } for a new shade
   const [photoOpen, setPhotoOpen] = useState(false); // "Match from photo" panel
-  useEffect(() => setLimit(PAGE), [q, brand, family, sparkleOnly]);
+  useEffect(() => { setLimit(PAGE); setLimitOut(20); setBulk(""); }, [q, brand, family, sparkleOnly]);
 
   const brands = useMemo(() => {
     const set = new Set(MAIN_BRANDS);
@@ -56,6 +58,22 @@ export default function ColorsView({ onMessage }) {
     else list.sort((a, b) => a[1].b.localeCompare(b[1].b) || a[1].n.localeCompare(b[1].n));
     return list.map(([, c]) => c);
   }, [colors, q, brand, family, sparkleOnly]);
+  const hasStock = stockCount() > 0;
+  const inList = hasStock ? results.filter(inSalon) : results;
+  const outList = hasStock ? results.filter((c) => !inSalon(c)) : [];
+  const filtered = Boolean(q.trim() || brand || family || sparkleOnly);
+
+  async function toggle(c) {
+    try { await setInSalon([c], !inSalon(c)); } catch (e) { onMessage?.(e.message); }
+  }
+  async function markAll(value) {
+    if (bulk !== (value ? "in" : "out")) return setBulk(value ? "in" : "out");
+    setBulk("");
+    try {
+      await setInSalon(results, value);
+      onMessage?.(value ? `${results.length} colors marked as in salon.` : `${results.length} colors removed from the salon list.`);
+    } catch (e) { onMessage?.(e.message); }
+  }
   // nothing typed matches exactly: say so, and the list below is the closest guesses (best first)
   const typoOnly = q.trim() && results.length > 0 && matchScore(results[0], q) < 85;
 
@@ -144,47 +162,66 @@ export default function ColorsView({ onMessage }) {
         </div>
       )}
 
-      <p className="text-xs text-brand-softSlate px-1">
-        {typoOnly ? <>No exact match. Closest names first — did you mean <b className="text-brand-charcoal">{results[0].n}</b>?</> : <>{results.length.toLocaleString()} colors</>}
-      </p>
+      {!hasStock && (
+        <div className="rounded-xl border border-dashed border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 flex gap-2">
+          <Store size={18} className="shrink-0 mt-0.5" />
+          <span>Tap the circle on the right of a color to mark that the salon has it. To mark a whole chart, pick the brand, then <b>Mark all in salon</b>. Colors the salon has always show first.</span>
+        </div>
+      )}
 
-      <ul className="bg-white rounded-2xl border border-brand-borderLight divide-y divide-brand-borderLight overflow-hidden">
-        {results.slice(0, limit).map((c) => (
-          <li key={c.key}>
-            <button onClick={() => setOpen(c)} className="w-full flex items-center gap-3 px-3 py-2.5 text-left active:bg-brand-warmIvory">
-              <Swatch hex={c.h} finish={c.g} />
-              <span className="flex-1 min-w-0">
-                <span className="block font-semibold text-brand-charcoal truncate">{c.n}</span>
-                <span className="block text-xs text-brand-softSlate truncate">
-                  <b className="text-brand-charcoal">{c.b}</b>
-                  {c.c && <> · <b className="text-brand-charcoal">{codeText(c)}</b></>}
-                  {lineText(c) && lineText(c) !== c.b && <> · {lineText(c)}</>}
-                </span>
-              </span>
-              {(c.f || c.g) && (
-                <span className="flex flex-col items-end gap-0.5 shrink-0">
-                  {c.f && (
-                    <span className="text-[11px] font-semibold text-brand-softSlate flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ background: familyDot(c.f) }} />
-                      {c.f}
-                    </span>
-                  )}
-                  {c.g && (
-                    <span className="text-[10px] font-bold text-brand-gold flex items-center gap-0.5">
-                      <Sparkles size={11} /> {finishLabel(c.g)}
-                    </span>
-                  )}
-                </span>
-              )}
+      <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
+        <p className="text-xs text-brand-softSlate">
+          {typoOnly ? <>No exact match. Closest names first — did you mean <b className="text-brand-charcoal">{results[0].n}</b>?</> : <>{results.length.toLocaleString()} colors</>}
+        </p>
+        {filtered && results.length > 0 && (
+          <div className="flex gap-1.5">
+            <button onClick={() => markAll(true)} className={`h-8 px-2.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${bulk === "in" ? "bg-emerald-600 text-white border-emerald-600" : "bg-white text-emerald-700 border-emerald-300"}`}>
+              <Check size={14} /> {bulk === "in" ? `Tap again: mark ${results.length}` : "Mark all in salon"}
             </button>
-          </li>
+            {hasStock && results.some(inSalon) && (
+              <button onClick={() => markAll(false)} className={`h-8 px-2.5 rounded-lg text-xs font-bold border ${bulk === "out" ? "bg-rose-600 text-white border-rose-600" : "bg-white text-brand-softSlate border-brand-borderLight"}`}>
+                {bulk === "out" ? `Tap again: unmark ${results.filter(inSalon).length}` : "Unmark all"}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {hasStock && (
+        <h4 className="px-1 pt-1 text-sm font-bold text-emerald-700 flex items-center gap-1.5">
+          <Store size={16} /> In salon <span className="font-semibold text-emerald-600/80">· {inList.length.toLocaleString()}</span>
+        </h4>
+      )}
+      <ul className="bg-white rounded-2xl border border-brand-borderLight divide-y divide-brand-borderLight overflow-hidden">
+        {inList.slice(0, limit).map((c) => (
+          <ColorRow key={c.key} c={c} has={hasStock} dim={false} onOpen={() => setOpen(c)} onToggle={() => toggle(c)} />
         ))}
-        {results.length === 0 && <li className="px-4 py-10 text-center text-sm text-brand-softSlate">No colors found.</li>}
+        {inList.length === 0 && (
+          <li className="px-4 py-8 text-center text-sm text-brand-softSlate">{hasStock ? "The salon has none of these." : "No colors found."}</li>
+        )}
       </ul>
-      {results.length > limit && (
+      {inList.length > limit && (
         <button onClick={() => setLimit((n) => n + PAGE * 2)} className="w-full h-11 rounded-xl border border-brand-borderLight bg-white text-sm font-semibold text-brand-softSlate">
-          Show more ({(results.length - limit).toLocaleString()} left)
+          Show more ({(inList.length - limit).toLocaleString()} left)
         </button>
+      )}
+
+      {hasStock && outList.length > 0 && (
+        <>
+          <h4 className="px-1 pt-3 text-sm font-bold text-brand-softSlate flex items-center gap-1.5">
+            <span className="w-4 h-4 rounded-full border-2 border-dashed border-slate-400" /> Not in salon <span className="font-semibold opacity-70">· {outList.length.toLocaleString()}</span>
+          </h4>
+          <ul className="bg-slate-50 rounded-2xl border border-dashed border-slate-300 divide-y divide-slate-200 overflow-hidden">
+            {outList.slice(0, limitOut).map((c) => (
+              <ColorRow key={c.key} c={c} has={false} dim onOpen={() => setOpen(c)} onToggle={() => toggle(c)} />
+            ))}
+          </ul>
+          {outList.length > limitOut && (
+            <button onClick={() => setLimitOut((n) => n + PAGE)} className="w-full h-11 rounded-xl border border-dashed border-slate-300 bg-white text-sm font-semibold text-brand-softSlate">
+              Show more not in salon ({(outList.length - limitOut).toLocaleString()} left)
+            </button>
+          )}
+        </>
       )}
 
       {photoOpen && <PhotoMatch colors={colors} onPick={setOpen} onClose={() => setPhotoOpen(false)} />}
@@ -210,6 +247,60 @@ export default function ColorsView({ onMessage }) {
   );
 }
 
+// one color in the list. In the salon: green check. Not in the salon: faded, dashed empty circle, "Not in salon" tag.
+function ColorRow({ c, has, dim, onOpen, onToggle }) {
+  const stocked = has && inSalon(c);
+  return (
+    <li className="flex items-center">
+      <button onClick={onOpen} className={`flex-1 min-w-0 flex items-center gap-3 pl-3 pr-1 py-2.5 text-left active:bg-brand-warmIvory ${dim ? "opacity-60" : ""}`}>
+        <span className="relative shrink-0">
+          <Swatch hex={c.h} finish={c.g} />
+          {stocked && (
+            <span className="absolute -right-1 -bottom-1 w-[18px] h-[18px] rounded-full bg-emerald-600 text-white flex items-center justify-center ring-2 ring-white">
+              <Check size={12} strokeWidth={3} />
+            </span>
+          )}
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className={`block font-semibold truncate ${dim ? "text-brand-softSlate" : "text-brand-charcoal"}`}>{c.n}</span>
+          <span className="block text-xs text-brand-softSlate truncate">
+            <b className={dim ? "" : "text-brand-charcoal"}>{c.b}</b>
+            {c.c && <> · <b className={dim ? "" : "text-brand-charcoal"}>{codeText(c)}</b></>}
+            {lineText(c) && lineText(c) !== c.b && <> · {lineText(c)}</>}
+          </span>
+          {dim && <span className="inline-block mt-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500 bg-slate-200 rounded px-1.5 py-px">Not in salon</span>}
+        </span>
+        {(c.f || c.g) && (
+          <span className="flex flex-col items-end gap-0.5 shrink-0">
+            {c.f && (
+              <span className="text-[11px] font-semibold text-brand-softSlate flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full border border-black/10" style={{ background: familyDot(c.f) }} />
+                {c.f}
+              </span>
+            )}
+            {c.g && (
+              <span className="text-[10px] font-bold text-brand-gold flex items-center gap-0.5">
+                <Sparkles size={11} /> {finishLabel(c.g)}
+              </span>
+            )}
+          </span>
+        )}
+      </button>
+      <button
+        onClick={onToggle}
+        className="w-12 h-14 shrink-0 flex items-center justify-center"
+        aria-label={inSalon(c) ? "Salon has this color (tap to unmark)" : "Mark: salon has this color"}
+      >
+        {inSalon(c) ? (
+          <span className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center"><Check size={17} strokeWidth={3} /></span>
+        ) : (
+          <span className="w-7 h-7 rounded-full border-2 border-dashed border-slate-400" />
+        )}
+      </button>
+    </li>
+  );
+}
+
 function Sheet({ children, onClose }) {
   useEffect(() => {
     const k = (e) => e.key === "Escape" && onClose();
@@ -229,15 +320,19 @@ function Sheet({ children, onClose }) {
 }
 
 function ColorDetail({ color: c, colors, onPick, onEdit, onClose }) {
-  const similar = useMemo(() => {
-    if (!c.h) return [];
-    return colors
-      .filter((x) => x.key !== c.key && x.h && x.b !== c.b)
+  const hasStock = stockCount() > 0;
+  const has = inSalon(c);
+  // close colors: the salon's own bottles first, then other brands' bottles the salon doesn't have
+  const [similarIn, similarOut] = useMemo(() => {
+    if (!c.h) return [[], []];
+    const all = colors
+      .filter((x) => x.key !== c.key && x.h)
       .map((x) => [colorDistance(c.h, x.h), x])
       .sort((a, b) => a[0] - b[0])
-      .slice(0, 6)
       .map(([, x]) => x);
-  }, [c, colors]);
+    if (!hasStock) return [all.filter((x) => x.b !== c.b).slice(0, 6), []];
+    return [all.filter(inSalon).slice(0, 5), all.filter((x) => !inSalon(x) && x.b !== c.b).slice(0, 3)];
+  }, [c, colors, hasStock]);
   return (
     <Sheet onClose={onClose}>
       <div className="relative">
@@ -280,11 +375,18 @@ function ColorDetail({ color: c, colors, onPick, onEdit, onClose }) {
         </dl>
         <p className="text-[11px] text-brand-softSlate">The color on screen is close but not exact: check the bottle or the color chart.</p>
 
-        {similar.length > 0 && (
+        <button
+          onClick={() => setInSalon([c], !has).catch(() => {})}
+          className={`w-full h-12 rounded-xl font-bold flex items-center justify-center gap-2 border-2 ${has ? "bg-emerald-600 border-emerald-600 text-white" : "bg-white border-dashed border-slate-400 text-brand-softSlate"}`}
+        >
+          {has ? <><Check size={18} strokeWidth={3} /> Salon has this color</> : <><Store size={18} /> Salon doesn't have it · tap to mark</>}
+        </button>
+
+        {similarIn.length > 0 && (
           <div>
-            <h4 className="text-sm font-bold text-brand-charcoal mb-2">Close colors in other brands</h4>
+            <h4 className="text-sm font-bold text-brand-charcoal mb-2">{hasStock ? "Close colors the salon has" : "Close colors in other brands"}</h4>
             <ul className="space-y-1">
-              {similar.map((x) => (
+              {similarIn.map((x) => (
                 <li key={x.key}>
                   <button onClick={() => onPick(x)} className="w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left active:bg-brand-warmIvory">
                     <Swatch hex={x.h} size={32} finish={x.g} />
@@ -292,6 +394,26 @@ function ColorDetail({ color: c, colors, onPick, onEdit, onClose }) {
                       <span className="block font-semibold text-brand-charcoal truncate">{x.n}</span>
                       <span className="block text-xs text-brand-softSlate">{x.b} {codeText(x)}</span>
                     </span>
+                    {hasStock && <Check size={16} strokeWidth={3} className="text-emerald-600 shrink-0" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {similarOut.length > 0 && (
+          <div>
+            <h4 className="text-sm font-bold text-brand-softSlate mb-2">Close colors not in salon</h4>
+            <ul className="space-y-1 opacity-60">
+              {similarOut.map((x) => (
+                <li key={x.key}>
+                  <button onClick={() => onPick(x)} className="w-full flex items-center gap-3 px-2 py-1.5 rounded-xl text-left active:bg-brand-warmIvory">
+                    <Swatch hex={x.h} size={32} finish={x.g} />
+                    <span className="flex-1 min-w-0 text-sm">
+                      <span className="block font-semibold text-brand-softSlate truncate">{x.n}</span>
+                      <span className="block text-xs text-brand-softSlate">{x.b} {codeText(x)}</span>
+                    </span>
+                    <span className="w-4 h-4 rounded-full border-2 border-dashed border-slate-400 shrink-0" />
                   </button>
                 </li>
               ))}

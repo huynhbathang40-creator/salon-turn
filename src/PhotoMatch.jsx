@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, ImagePlus, Camera, Sparkles, Pointer } from "lucide-react";
+import { X, ImagePlus, Camera, Sparkles, Pointer, Check, Store } from "lucide-react";
 import Swatch from "./Swatch.jsx";
-import { rgbToLab, hexToLab, labDistance } from "./colors.js";
+import { rgbToLab, hexToLab, labDistance, inSalon, stockCount } from "./colors.js";
 
 // Match from photo: a customer's design picture -> its main colors -> the closest shades of each brand.
 // The photo stays on this device (nothing is uploaded).
@@ -129,22 +129,29 @@ export default function PhotoMatch({ colors, onPick, onClose }) {
 
   const brands = useMemo(() => [...new Set((colors || []).map((c) => c.b))], [colors]);
 
-  // closest shades: best 3 of each brand, brands with the closest match first
-  const matches = useMemo(() => {
-    if (!picked || !colors) return [];
+  // closest shades. Salon has some marked: the salon's bottles first (any brand), then the closest bottles
+  // the salon doesn't have, best 3 of each brand. Nothing marked yet: best 3 of each brand.
+  const hasStock = stockCount() > 0;
+  const [inMatches, matches] = useMemo(() => {
+    if (!picked || !colors) return [[], []];
     const target = hexToLab(picked.hex);
+    const inList = [];
     const byBrand = new Map();
     for (const c of colors) {
       if (!c.h || (brand && c.b !== brand) || (sparkleOnly && !c.g)) continue;
       const d = labDistance(target, hexToLab(c.h));
+      if (hasStock && inSalon(c)) { inList.push([d, c]); continue; }
       if (!byBrand.has(c.b)) byBrand.set(c.b, []);
       byBrand.get(c.b).push([d, c]);
     }
     const n = brand ? 12 : 3;
-    return [...byBrand.entries()]
-      .map(([b, list]) => [b, list.sort((x, y) => x[0] - y[0]).slice(0, n)])
-      .sort((a, b) => a[1][0][0] - b[1][0][0]);
-  }, [picked, colors, brand, sparkleOnly]);
+    return [
+      inList.sort((x, y) => x[0] - y[0]).slice(0, brand ? 12 : 8),
+      [...byBrand.entries()]
+        .map(([b, list]) => [b, list.sort((x, y) => x[0] - y[0]).slice(0, n)])
+        .sort((a, b) => a[1][0][0] - b[1][0][0]),
+    ];
+  }, [picked, colors, brand, sparkleOnly, hasStock]);
 
   const closeness = (d) => (d < 5 ? "Very close" : d < 10 ? "Close" : d < 18 ? "Similar" : "Nearest");
 
@@ -231,11 +238,44 @@ export default function PhotoMatch({ colors, onPick, onClose }) {
 
               {picked && (
                 <div className="space-y-3">
-                  {matches.length === 0 && <p className="text-sm text-brand-softSlate text-center py-4">No shades to compare.</p>}
+                  {hasStock && (
+                    <div>
+                      <p className="text-sm font-bold text-emerald-700 mb-1 flex items-center gap-1.5"><Store size={15} /> In salon</p>
+                      {inMatches.length === 0 ? (
+                        <p className="text-sm text-brand-softSlate py-2">The salon has no shades to compare here.</p>
+                      ) : (
+                        <ul className="bg-white rounded-2xl border border-emerald-200 divide-y divide-brand-borderLight overflow-hidden">
+                          {inMatches.map(([d, c]) => (
+                            <li key={c.key}>
+                              <button onClick={() => onPick(c)} className="w-full flex items-center gap-3 px-3 py-2 text-left active:bg-brand-warmIvory">
+                                <span className="relative shrink-0">
+                                  <Swatch hex={c.h} size={36} finish={c.g} />
+                                  <span className="absolute -right-1 -bottom-1 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center ring-2 ring-white"><Check size={10} strokeWidth={3} /></span>
+                                </span>
+                                <span className="flex-1 min-w-0">
+                                  <span className="block font-semibold text-brand-charcoal truncate">{c.n}</span>
+                                  <span className="block text-xs text-brand-softSlate truncate">
+                                    <b className="text-brand-charcoal">{c.b}</b>{c.c && <> · <b className="text-brand-charcoal">#{c.c}</b></>}
+                                  </span>
+                                </span>
+                                <span className={`text-[11px] font-semibold shrink-0 ${d < 10 ? "text-emerald-600" : "text-brand-softSlate"}`}>{closeness(d)}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {matches.length > 0 && (
+                        <p className="text-sm font-bold text-brand-softSlate mt-4 flex items-center gap-1.5">
+                          <span className="w-3.5 h-3.5 rounded-full border-2 border-dashed border-slate-400" /> Not in salon
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {!hasStock && matches.length === 0 && <p className="text-sm text-brand-softSlate text-center py-4">No shades to compare.</p>}
                   {matches.map(([b, list]) => (
-                    <div key={b}>
+                    <div key={b} className={hasStock ? "opacity-60" : ""}>
                       <p className="text-xs font-bold text-brand-charcoal mb-1">{b}</p>
-                      <ul className="bg-white rounded-2xl border border-brand-borderLight divide-y divide-brand-borderLight overflow-hidden">
+                      <ul className={`rounded-2xl divide-y overflow-hidden ${hasStock ? "bg-slate-50 border border-dashed border-slate-300 divide-slate-200" : "bg-white border border-brand-borderLight divide-brand-borderLight"}`}>
                         {list.map(([d, c]) => (
                           <li key={c.key}>
                             <button onClick={() => onPick(c)} className="w-full flex items-center gap-3 px-3 py-2 text-left active:bg-brand-warmIvory">
