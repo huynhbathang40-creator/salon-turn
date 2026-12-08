@@ -11,6 +11,7 @@ const cors = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
+const MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash"];
 const STATE = { type: "string", enum: ["keep", "have", "out", "none"] };
 const schema = {
   type: "object",
@@ -81,30 +82,34 @@ Deno.serve(async (req) => {
     const key = Deno.env.get("GEMINI_API_KEY");
     if (!key) return json({ error: "AI is not set up yet (GEMINI_API_KEY missing)." }, 503);
 
-    const r = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`,
-      {
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: instructions(Array.isArray(brands) ? brands.slice(0, 30) : []) }] },
+      contents: [{
+        role: "user",
+        parts: voice
+          ? [
+              { inlineData: { mimeType: audio.mime, data: audio.data } },
+              { text: "The manager's request is in this voice recording. They may speak Vietnamese, English, or both mixed in one sentence (brand names, numbers and words like gel, dip, regular are often said in English). Write exactly what they said in \"heard\", then plan as usual. If you can't make out the request, say so in \"reply\" and return no actions." },
+            ]
+          : [{ text: message }],
+      }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: schema },
+    });
+    // newest small model first; fall back if Google retires a model or it isn't on this key's free tier
+    let r: Response | null = null;
+    for (const model of MODELS) {
+      r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: instructions(Array.isArray(brands) ? brands.slice(0, 30) : []) }] },
-          contents: [{
-            role: "user",
-            parts: voice
-              ? [
-                  { inlineData: { mimeType: audio.mime, data: audio.data } },
-                  { text: "The manager's request is in this voice recording. They may speak Vietnamese, English, or both mixed in one sentence (brand names, numbers and words like gel, dip, regular are often said in English). Write exactly what they said in \"heard\", then plan as usual. If you can't make out the request, say so in \"reply\" and return no actions." },
-                ]
-              : [{ text: message }],
-          }],
-          generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0 },
-        }),
-      },
-    );
-    if (!r.ok) {
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body,
+      });
+      if (r.ok) break;
       const t = await r.text();
-      console.error(r.status, t);
-      return json({ error: r.status === 429 ? "AI is busy (free limit reached). Try again in a minute." : "AI could not answer. Try again." }, 502);
+      console.error(model, r.status, t.slice(0, 500));
+      if (![400, 403, 404, 429].includes(r.status)) break;
+    }
+    if (!r || !r.ok) {
+      return json({ error: r?.status === 429 ? "AI is busy (free limit reached). Try again in a minute." : "AI could not answer. Try again." }, 502);
     }
     const out = await r.json();
     const text = out?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("") || "{}";
