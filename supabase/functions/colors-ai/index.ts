@@ -15,6 +15,7 @@ const STATE = { type: "string", enum: ["keep", "have", "out", "none"] };
 const schema = {
   type: "object",
   properties: {
+    heard: { type: "string", description: "Only for a voice request: what the manager said, written out as spoken (Vietnamese, English or mixed)." },
     reply: { type: "string", description: "Short answer to the manager, in the language they wrote in." },
     actions: {
       type: "array",
@@ -57,6 +58,7 @@ Brands in the app (name: number of colors, example codes):
 ${brands.map((b) => `- ${b.name}: ${b.count} colors, e.g. ${b.examples.join(", ")}`).join("\n")}
 Brand names may be typed loosely ("hang", "honey", "honeys nail", "dnd", "opi") — map them to the list.
 "từ 1 tới 48" / "001-048" / "1 to 48" is a range; "601, 607 và 610" are codes.
+Spoken numbers count too: "sáu trăm lẻ bảy" / "six oh seven" = 607, "bốn trăm lẻ một tới năm trăm" = 401 to 500.
 Only plan what was asked. If the request is unclear or not about colors, ask a short question in
 "reply" and return no actions. Write "reply" in the manager's language (usually Vietnamese), one or
 two short sentences saying what will change; the app shows the exact colors for confirmation.
@@ -66,8 +68,10 @@ Use "search" when they only want to find or see colors (e.g. "tìm màu đỏ c�
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   try {
-    const { token, message, brands } = await req.json();
-    if (!message || typeof message !== "string" || message.length > 1000) return json({ error: "Type a request (up to 1000 characters)." }, 400);
+    const { token, message, brands, audio } = await req.json();
+    const voice = audio && typeof audio.data === "string" && typeof audio.mime === "string";
+    if (voice && (audio.data.length > 3_000_000 || !/^audio\//.test(audio.mime))) return json({ error: "Voice message too long. Keep it under 30 seconds." }, 400);
+    if (!voice && (!message || typeof message !== "string" || message.length > 1000)) return json({ error: "Type a request (up to 1000 characters)." }, 400);
 
     // managers only (same PIN session as the rest of the app)
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!);
@@ -84,7 +88,15 @@ Deno.serve(async (req) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: instructions(Array.isArray(brands) ? brands.slice(0, 30) : []) }] },
-          contents: [{ role: "user", parts: [{ text: message }] }],
+          contents: [{
+            role: "user",
+            parts: voice
+              ? [
+                  { inlineData: { mimeType: audio.mime, data: audio.data } },
+                  { text: "The manager's request is in this voice recording. They may speak Vietnamese, English, or both mixed in one sentence (brand names, numbers and words like gel, dip, regular are often said in English). Write exactly what they said in \"heard\", then plan as usual. If you can't make out the request, say so in \"reply\" and return no actions." },
+                ]
+              : [{ text: message }],
+          }],
           generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0 },
         }),
       },
