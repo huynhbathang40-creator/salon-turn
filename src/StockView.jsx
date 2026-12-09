@@ -43,9 +43,10 @@ function Counter({ c, t, label, big = false, onMessage }) {
     );
   }
   const save = (v) => setQty([c], { [t]: v }).catch((e) => onMessage?.(e.message));
+  // empty box (or "?") = count unknown, no need to buy: stays in the salon, not on Out of stock
   const commit = () => {
     const v = parseInt(text, 10);
-    if (Number.isNaN(v)) { setText(n == null ? "" : String(n)); return; }
+    if (Number.isNaN(v)) { if (n != null || st === 2) save(-1); return; }
     if (v !== n) save(Math.max(0, Math.min(999, v)));
   };
   const low = st === 1 && n != null && n <= LOW;
@@ -57,13 +58,13 @@ function Counter({ c, t, label, big = false, onMessage }) {
         {label}{st === 2 ? " · out" : low ? " · low" : ""}
       </span>}
       <div className="flex items-center gap-1">
-        <button aria-label={`${label} minus 1`} onClick={() => save(Math.max(0, (n || 0) - 1))} disabled={!n} className={`${btn} rounded-lg border border-brand-borderLight bg-white flex items-center justify-center disabled:opacity-30`}>
+        <button aria-label={`${label} minus 1`} title={n === 0 || st === 2 ? "Set to ? (don't need to buy)" : undefined} onClick={() => save(n ? n - 1 : -1)} disabled={n == null && st !== 2} className={`${btn} rounded-lg border border-brand-borderLight bg-white flex items-center justify-center disabled:opacity-30`}>
           <Minus size={big ? 24 : 16} />
         </button>
         <input
           value={text}
           inputMode="numeric"
-          onChange={(e) => setText(e.target.value.replace(/\D/g, "").slice(0, 3))}
+          onChange={(e) => setText(e.target.value.replace(/[^\d?]/g, "").replace(/\?.*/, "").slice(0, 3))}
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           onFocus={(e) => e.currentTarget.select()}
@@ -201,7 +202,7 @@ export default function StockView({ colors, onMessage }) {
             ))}
           </tbody>
         </table>
-        <p className="px-3 py-1.5 text-[11px] text-brand-softSlate border-t border-brand-borderLight">Gel / Reg = bottles, Dip = jars. {LOW} or less = Low. 0 = Out.</p>
+        <p className="px-3 py-1.5 text-[11px] text-brand-softSlate border-t border-brand-borderLight">Gel / Reg = bottles, Dip = jars. {LOW} or less = Low. 0 = Out (to buy). ? = not sure / don't need to buy: tap − at 0, or clear the box.</p>
       </div>
 
       {/* search + filters */}

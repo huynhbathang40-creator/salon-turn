@@ -118,7 +118,7 @@ export const isLow = (c) => lowTypes(c).length > 0;
 export const countedAt = (c) => stock.get(c.key)?.at || null;
 
 // set counts (add=false, from counting the shelf) or add to them (add=true, just bought).
-// change = { gel?, reg?, dip? } numbers; a type left out stays as it is. 0 = out, 1+ = have.
+// change = { gel?, reg?, dip? } numbers; a type left out stays as it is. 0 = out, 1+ = have, -1 = "?" (unknown, don't need to buy).
 export async function setQty(list, change, add = false) {
   const keys = list.map((c) => c.key);
   const before = new Map(stock);
@@ -127,6 +127,7 @@ export async function setQty(list, change, add = false) {
     for (const [t] of TYPES) {
       const v = change[t];
       if (v === undefined || v === null) continue;
+      if (!add && v === -1) { next[t + "_n"] = null; next[t] = 1; continue; } // "?" = count unknown, not on the shopping list
       const n = Math.max(0, Math.min(999, add ? (next[t + "_n"] || 0) + v : v));
       next[t + "_n"] = n;
       next[t] = n > 0 ? 1 : 2;
