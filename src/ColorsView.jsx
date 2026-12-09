@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles, ImagePlus, Check, Store, Bot, ArrowUpDown } from "lucide-react";
 import {
-  useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor, inSalon, setStock, stockCount, stockOf, isOut, isLow, TYPES,
+  useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor, inSalon, setStock, stockCount, stockOf, isOut, TYPES,
 } from "./colors.js";
 
 import Swatch from "./Swatch.jsx";
@@ -129,7 +129,7 @@ export default function ColorsView({ onMessage }) {
     );
   }
 
-  const needCount = supplies.filter((x) => x.status > 0).length + colors.filter((c) => isOut(c) || isLow(c)).length;
+  const needCount = supplies.filter((x) => x.status > 0).length + colors.filter(isOut).length;
   const switcher = (
     <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
       {[["colors", "Colors"], ["stock", "Stock"], ["supplies", "Out of stock"]].map(([k, l]) => (

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Plus, Trash2, Copy, ShoppingCart, Check, Pencil } from "lucide-react";
+import { Plus, Trash2, Copy, ShoppingCart, Check, Pencil, ChevronDown } from "lucide-react";
 import Swatch from "./Swatch.jsx";
 import { useSupplies, saveSupply, deleteSupply } from "./supplies.js";
 import { isOut, isLow, lowTypes, qtyOf, stockOf, TYPES, setQty } from "./colors.js";
@@ -67,6 +67,49 @@ function SupplyRow({ item, onMessage }) {
   );
 }
 
+// one color on the buy list: a ✓ button per type; tapping asks how many were bought and adds them to Stock
+function BuyRow({ c, need, tone, buying, setBuying, onMessage }) {
+  const asking = buying?.key === c.key && buying.tone === tone;
+  const save = () => {
+    const n = Math.max(1, Math.min(999, parseInt(buying.n, 10) || 1));
+    setBuying(null);
+    setQty([c], Object.fromEntries(buying.types.map(([t]) => [t, n])), true).catch((e) => onMessage?.(e.message));
+  };
+  const chip = tone === "out" ? "border-rose-200 bg-rose-50 text-rose-700" : "border-brand-borderLight bg-white text-brand-charcoal";
+  return (
+    <li className="px-3 py-2 space-y-1.5">
+      <div className="flex items-center gap-2.5">
+        <Swatch hex={c.h} size={26} finish={c.g} />
+        <span className="flex-1 min-w-0 text-sm truncate">
+          <b className="text-brand-charcoal">{c.b}{c.c ? " #" + c.c : ""}</b> <span className="text-brand-softSlate">{c.n}</span>
+        </span>
+      </div>
+      {asking ? (
+        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="flex flex-wrap items-center gap-1.5 pl-[36px]">
+          <span className="text-xs font-bold text-brand-charcoal">{buying.types.map(([, l]) => l).join(" + ")}: bought</span>
+          <input autoFocus value={buying.n} inputMode="numeric" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setBuying({ ...buying, n: e.target.value.replace(/\D/g, "").slice(0, 3) })} className="w-14 h-8 rounded-lg border border-emerald-300 text-center font-bold text-base" aria-label="How many" />
+          <span className="text-xs text-brand-softSlate">{buying.types.length > 1 ? "of each" : buying.types[0][0] === "dip" ? "jars" : "bottles"}</span>
+          <button type="submit" className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1"><Check size={14} /> Save</button>
+          <button type="button" onClick={() => setBuying(null)} className="h-8 px-2 rounded-lg text-xs font-bold text-brand-softSlate">Cancel</button>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-center gap-1.5 pl-[36px]">
+          {need.map(([t, l]) => (
+            <button key={t} onClick={() => setBuying({ key: c.key, tone, types: [[t, l]], n: "1" })} title={`${l} bought`} className={`h-8 pl-2 pr-2.5 rounded-lg border text-xs font-bold flex items-center gap-1 ${chip}`}>
+              <Check size={14} /> {l}{tone === "low" ? ` · ${qtyOf(c, t)} left` : ""}
+            </button>
+          ))}
+          {need.length > 1 && (
+            <button onClick={() => setBuying({ key: c.key, tone, types: need, n: "1" })} className="h-8 px-2.5 rounded-lg border border-emerald-300 text-emerald-700 text-xs font-bold flex items-center gap-1">
+              <Check size={14} /> All bought
+            </button>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
 export default function SuppliesView({ colors, onMessage }) {
   const supplies = useSupplies();
   const [name, setName] = useState("");
@@ -76,7 +119,11 @@ export default function SuppliesView({ colors, onMessage }) {
   const sorted = useMemo(() => [...supplies].sort((a, b) => b.status - a.status || a.name.localeCompare(b.name)), [supplies]);
   const needSupplies = sorted.filter((s) => s.status > 0);
   const [buying, setBuying] = useState(null); // { key, types, n } while asking how many were bought
-  const outColors = useMemo(() => (colors || []).filter((c) => isOut(c) || isLow(c)).sort((a, b) => a.b.localeCompare(b.b) || String(a.c).localeCompare(String(b.c), undefined, { numeric: true })), [colors]);
+  const byCode = (a, b) => a.b.localeCompare(b.b) || String(a.c).localeCompare(String(b.c), undefined, { numeric: true });
+  const outColors = useMemo(() => (colors || []).filter(isOut).sort(byCode), [colors]);
+  // low colors are only for keeping an eye on: their own small list, closed until opened
+  const lowColors = useMemo(() => (colors || []).filter(isLow).sort(byCode), [colors]);
+  const [lowOpen, setLowOpen] = useState(false);
 
   // "write down something to buy": new item (or an existing one) goes straight onto the list as Out
   async function addToBuy() {
@@ -106,8 +153,7 @@ export default function SuppliesView({ colors, onMessage }) {
       lines.push("COLORS");
       outColors.forEach((c) => {
         const st = stockOf(c);
-        const low = lowTypes(c).map(([t, l]) => `${l} low (${qtyOf(c, t)} left)`);
-        lines.push(`- ${c.b}${c.c ? " #" + c.c : ""} ${c.n}: ${[...TYPES.filter(([t]) => st[t] === 2).map(([, l]) => l + " out"), ...low].join(", ")}`);
+        lines.push(`- ${c.b}${c.c ? " #" + c.c : ""} ${c.n}: ${TYPES.filter(([t]) => st[t] === 2).map(([, l]) => l).join(", ")}`);
       });
     }
     return lines.join("\n");
@@ -157,59 +203,33 @@ export default function SuppliesView({ colors, onMessage }) {
         )}
         {outColors.length > 0 && (
           <div>
-            <p className="text-xs font-bold text-rose-700 mb-1">Colors out / low ({outColors.length})</p>
+            <p className="text-xs font-bold text-rose-700 mb-1">Colors out ({outColors.length})</p>
             <ul className="bg-white rounded-xl border border-rose-100 divide-y divide-rose-50">
-              {outColors.map((c) => {
-                const st = stockOf(c);
-                const need = [...TYPES.filter(([t]) => st[t] === 2), ...lowTypes(c)];
-                const asking = buying?.key === c.key;
-                // bought: add that many to the count (only the types tapped); the others stay as they are
-                const save = () => {
-                  const n = Math.max(1, Math.min(999, parseInt(buying.n, 10) || 1));
-                  setBuying(null);
-                  setQty([c], Object.fromEntries(buying.types.map(([t]) => [t, n])), true).catch((e) => onMessage?.(e.message));
-                };
-                return (
-                  <li key={c.key} className="px-3 py-2 space-y-1.5">
-                    <div className="flex items-center gap-2.5">
-                      <Swatch hex={c.h} size={26} finish={c.g} />
-                      <span className="flex-1 min-w-0 text-sm truncate">
-                        <b className="text-brand-charcoal">{c.b}{c.c ? " #" + c.c : ""}</b> <span className="text-brand-softSlate">{c.n}</span>
-                      </span>
-                    </div>
-                    {asking ? (
-                      <form onSubmit={(e) => { e.preventDefault(); save(); }} className="flex flex-wrap items-center gap-1.5 pl-[36px]">
-                        <span className="text-xs font-bold text-brand-charcoal">{buying.types.map(([, l]) => l).join(" + ")}: bought</span>
-                        <input autoFocus value={buying.n} inputMode="numeric" onFocus={(e) => e.currentTarget.select()} onChange={(e) => setBuying({ ...buying, n: e.target.value.replace(/\D/g, "").slice(0, 3) })} className="w-14 h-8 rounded-lg border border-emerald-300 text-center font-bold text-base" aria-label="How many" />
-                        <span className="text-xs text-brand-softSlate">{buying.types.length > 1 ? "of each" : buying.types[0][0] === "dip" ? "jars" : "bottles"}</span>
-                        <button type="submit" className="h-8 px-2.5 rounded-lg bg-emerald-600 text-white text-xs font-bold flex items-center gap-1"><Check size={14} /> Save</button>
-                        <button type="button" onClick={() => setBuying(null)} className="h-8 px-2 rounded-lg text-xs font-bold text-brand-softSlate">Cancel</button>
-                      </form>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-1.5 pl-[36px]">
-                        {need.map(([t, l]) => {
-                          const low = st[t] === 1;
-                          return (
-                            <button key={t} onClick={() => setBuying({ key: c.key, types: [[t, l]], n: "1" })} title={`${l} bought`} className={`h-8 pl-2 pr-2.5 rounded-lg border text-xs font-bold flex items-center gap-1 ${low ? "border-amber-300 bg-amber-50 text-amber-800" : "border-rose-200 bg-rose-50 text-rose-700"}`}>
-                              <Check size={14} /> {l}{low ? ` · low ${qtyOf(c, t)}` : ""}
-                            </button>
-                          );
-                        })}
-                        {need.length > 1 && (
-                          <button onClick={() => setBuying({ key: c.key, types: need, n: "1" })} className="h-8 px-2.5 rounded-lg border border-emerald-300 text-emerald-700 text-xs font-bold flex items-center gap-1">
-                            <Check size={14} /> All bought
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
+              {outColors.map((c) => (
+                <BuyRow key={c.key} c={c} need={TYPES.filter(([t]) => stockOf(c)[t] === 2)} tone="out" buying={buying} setBuying={setBuying} onMessage={onMessage} />
+              ))}
             </ul>
             <p className="text-[11px] text-brand-softSlate mt-1">Bought some? Tap the type (e.g. ✓ Gel), enter how many, and it's added to Stock. The color stays here until every type is restocked.</p>
           </div>
         )}
       </section>
+
+      {/* low: just to keep an eye on, closed by default */}
+      {lowColors.length > 0 && (
+        <section className="rounded-2xl border border-brand-borderLight bg-white">
+          <button onClick={() => setLowOpen(!lowOpen)} className="w-full flex items-center justify-between px-4 py-3">
+            <span className="text-sm font-bold text-brand-charcoal">Running low <span className="font-semibold text-brand-softSlate">({lowColors.length})</span></span>
+            <ChevronDown size={18} className={`text-brand-softSlate transition-transform ${lowOpen ? "rotate-180" : ""}`} />
+          </button>
+          {lowOpen && (
+            <ul className="border-t border-brand-borderLight divide-y divide-brand-borderLight">
+              {lowColors.map((c) => (
+                <BuyRow key={c.key} c={c} need={lowTypes(c)} tone="low" buying={buying} setBuying={setBuying} onMessage={onMessage} />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {/* supplies */}
       <section className="space-y-3">
