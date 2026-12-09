@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Plus, Trash2, Copy, ShoppingCart, Check, Pencil } from "lucide-react";
 import Swatch from "./Swatch.jsx";
 import { useSupplies, saveSupply, deleteSupply } from "./supplies.js";
-import { isOut, stockOf, TYPES } from "./colors.js";
+import { isOut, stockOf, TYPES, setStock } from "./colors.js";
 
 // Supplies (things that aren't polish colors) + one shopping list: supplies that are low or out,
 // and polish colors with a type that is out.
@@ -159,18 +159,34 @@ export default function SuppliesView({ colors, onMessage }) {
             <ul className="bg-white rounded-xl border border-rose-100 divide-y divide-rose-50">
               {outColors.map((c) => {
                 const st = stockOf(c);
+                const out = TYPES.filter(([t]) => st[t] === 2);
+                // bought one type: only that type goes back to "have"; the others stay out
+                const bought = (types) => setStock([c], Object.fromEntries(types.map(([t]) => [t, 1]))).catch((e) => onMessage?.(e.message));
                 return (
-                  <li key={c.key} className="flex items-center gap-2.5 px-3 py-2">
-                    <Swatch hex={c.h} size={26} finish={c.g} />
-                    <span className="flex-1 min-w-0 text-sm truncate">
-                      <b className="text-brand-charcoal">{c.b}{c.c ? " #" + c.c : ""}</b> <span className="text-brand-softSlate">{c.n}</span>
-                    </span>
-                    <span className="text-xs font-bold text-rose-600 shrink-0">{TYPES.filter(([t]) => st[t] === 2).map(([, l]) => l).join(", ")}</span>
+                  <li key={c.key} className="px-3 py-2 space-y-1.5">
+                    <div className="flex items-center gap-2.5">
+                      <Swatch hex={c.h} size={26} finish={c.g} />
+                      <span className="flex-1 min-w-0 text-sm truncate">
+                        <b className="text-brand-charcoal">{c.b}{c.c ? " #" + c.c : ""}</b> <span className="text-brand-softSlate">{c.n}</span>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pl-[36px]">
+                      {out.map(([t, l]) => (
+                        <button key={t} onClick={() => bought([[t]])} title={`${l} bought`} className="h-8 pl-2 pr-2.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold flex items-center gap-1 active:bg-emerald-50 active:text-emerald-700">
+                          <Check size={14} /> {l}
+                        </button>
+                      ))}
+                      {out.length > 1 && (
+                        <button onClick={() => bought(out)} className="h-8 px-2.5 rounded-lg border border-emerald-300 text-emerald-700 text-xs font-bold flex items-center gap-1">
+                          <Check size={14} /> All bought
+                        </button>
+                      )}
+                    </div>
                   </li>
                 );
               })}
             </ul>
-            <p className="text-[11px] text-brand-softSlate mt-1">When it's restocked, set the letter back to green in Colors.</p>
+            <p className="text-[11px] text-brand-softSlate mt-1">Bought one? Tap it (e.g. ✓ Gel) and only that type goes back to In salon. The color stays here until every type is bought.</p>
           </div>
         )}
       </section>
