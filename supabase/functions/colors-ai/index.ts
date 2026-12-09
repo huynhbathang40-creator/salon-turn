@@ -23,7 +23,7 @@ const schema = {
       items: {
         type: "object",
         properties: {
-          type: { type: "string", enum: ["set_stock", "search"] },
+          type: { type: "string", enum: ["set_stock", "set_qty", "search"] },
           brand: { type: "string", description: "Brand exactly as in the brand list, or empty for any brand." },
           all: { type: "boolean", description: "True only when the request covers every color of the brand." },
           codes: { type: "array", items: { type: "string" }, description: "Single color numbers / codes." },
@@ -35,6 +35,10 @@ const schema = {
           gel: STATE,
           reg: STATE,
           dip: STATE,
+          gel_n: { type: "integer", description: "For set_qty: number of gel bottles. Leave out if gel isn't mentioned." },
+          reg_n: { type: "integer", description: "For set_qty: number of regular polish bottles. Leave out if not mentioned." },
+          dip_n: { type: "integer", description: "For set_qty: number of dip powder jars. Leave out if not mentioned." },
+          add: { type: "boolean", description: "For set_qty: true when the numbers were just bought / added (mua thêm, nhập thêm, mới về); false when they are what's on the shelf now (còn, đếm được, có)." },
           query: { type: "string", description: "For search: what to look for." },
         },
         required: ["type"],
@@ -60,6 +64,9 @@ ${brands.map((b) => `- ${b.name}: ${b.count} colors, e.g. ${b.examples.join(", "
 Brand names may be typed loosely ("hang", "honey", "honeys nail", "dnd", "opi") — map them to the list.
 "từ 1 tới 48" / "001-048" / "1 to 48" is a range; "601, 607 và 610" are codes.
 Spoken numbers count too: "sáu trăm lẻ bảy" / "six oh seven" = 607, "bốn trăm lẻ một tới năm trăm" = 401 to 500.
+Counts: when the manager gives a NUMBER of bottles / jars ("còn 3 chai", "gel 2", "mua thêm 4 hũ dip"),
+use type "set_qty" with gel_n / reg_n / dip_n (only the types mentioned) and add=true if they just bought
+them, false if it's how many are on the shelf. "hết" with no number = set_stock out, not set_qty.
 Only plan what was asked. If the request is unclear or not about colors, ask a short question in
 "reply" and return no actions. Write "reply" in the manager's language (usually Vietnamese), one or
 two short sentences saying what will change; the app shows the exact colors for confirmation.

@@ -1,13 +1,14 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, Plus, Pencil, Loader2, ExternalLink, EyeOff, Trash2, Palette, Sparkles, ImagePlus, Check, Store, Bot, ArrowUpDown } from "lucide-react";
 import {
-  useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor, inSalon, setStock, stockCount, stockOf, isOut, TYPES,
+  useColors, FAMILIES, FAMILY_NAMES, FINISHES, finishLabel, familyDot, familyFromHex, matchScore, colorDistance, saveColor, removeColor, inSalon, setStock, stockCount, stockOf, isOut, isLow, TYPES,
 } from "./colors.js";
 
 import Swatch from "./Swatch.jsx";
 import PhotoMatch from "./PhotoMatch.jsx";
 import ColorsAI from "./ColorsAI.jsx";
 import SuppliesView from "./SuppliesView.jsx";
+import StockView from "./StockView.jsx";
 import { useSupplies } from "./supplies.js";
 
 // Colors tab (manager / owner only): type a shade name or number, see the brand, number and main color.
@@ -128,10 +129,10 @@ export default function ColorsView({ onMessage }) {
     );
   }
 
-  const needCount = supplies.filter((x) => x.status > 0).length + colors.filter(isOut).length;
+  const needCount = supplies.filter((x) => x.status > 0).length + colors.filter((c) => isOut(c) || isLow(c)).length;
   const switcher = (
     <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
-      {[["colors", "Colors"], ["supplies", "Out of stock"]].map(([k, l]) => (
+      {[["colors", "Colors"], ["stock", "Stock"], ["supplies", "Out of stock"]].map(([k, l]) => (
         <button key={k} onClick={() => setView(k)} className={`flex-1 h-10 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${view === k ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}>
           {l}
           {k === "supplies" && needCount > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center justify-center">{needCount}</span>}
@@ -139,6 +140,14 @@ export default function ColorsView({ onMessage }) {
       ))}
     </div>
   );
+  if (view === "stock") {
+    return (
+      <div className="max-w-3xl mx-auto space-y-4">
+        {switcher}
+        <StockView colors={colors} onMessage={onMessage} />
+      </div>
+    );
+  }
   if (view === "supplies") {
     return (
       <div className="max-w-3xl mx-auto space-y-4">

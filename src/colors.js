@@ -83,7 +83,7 @@ async function loadCustom() {
 // ---------- which shades the salon has, per product type ----------
 // state per type: 0 = salon doesn't carry it, 1 = have it, 2 = carried but out (needs reordering)
 export const TYPES = [["gel", "Gel", "G"], ["reg", "Regular", "R"], ["dip", "Dip", "D"]];
-const STOCK_KEY = "salon-turn-polish-stock-v2";
+const STOCK_KEY = "salon-turn-polish-stock-v3";
 let stock = (() => { try { return new Map(JSON.parse(localStorage.getItem(STOCK_KEY) || "[]")); } catch { return new Map(); } })();
 const saveStockCache = () => { try { localStorage.setItem(STOCK_KEY, JSON.stringify([...stock])); } catch { /* ignore */ } };
 async function loadStock() {
@@ -91,12 +91,12 @@ async function loadStock() {
     const sb = await getClient();
     const rows = [];
     for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from("polish_stock").select("key,gel,reg,dip").range(from, from + 999);
+      const { data, error } = await sb.from("polish_stock").select("key,gel,reg,dip,gel_n,reg_n,dip_n,counted_at").range(from, from + 999);
       if (error) throw error;
       rows.push(...data);
       if (data.length < 1000) break;
     }
-    stock = new Map(rows.map((r) => [r.key, { gel: r.gel, reg: r.reg, dip: r.dip }]));
+    stock = new Map(rows.map((r) => [r.key, { gel: r.gel, reg: r.reg, dip: r.dip, gel_n: r.gel_n, reg_n: r.reg_n, dip_n: r.dip_n, at: r.counted_at }]));
     saveStockCache();
   } catch (e) {
     console.error(e);
@@ -109,6 +109,53 @@ export const inSalon = (c) => stock.has(c.key);
 export const isOut = (c) => { const s = stock.get(c.key); return Boolean(s && (s.gel === 2 || s.reg === 2 || s.dip === 2)); };
 export const stockCount = () => stock.size;
 
+// ---------- counts (bottles / jars) ----------
+// a count of LOW or less shows "Low" and goes on the shopping list; 0 = out
+export const LOW = 1;
+export const qtyOf = (c, t) => { const v = stock.get(c.key)?.[t + "_n"]; return v === undefined ? null : v; };
+export const lowTypes = (c) => { const s = stock.get(c.key); return s ? TYPES.filter(([t]) => s[t] === 1 && s[t + "_n"] != null && s[t + "_n"] <= LOW) : []; };
+export const isLow = (c) => lowTypes(c).length > 0;
+export const countedAt = (c) => stock.get(c.key)?.at || null;
+
+// set counts (add=false, from counting the shelf) or add to them (add=true, just bought).
+// change = { gel?, reg?, dip? } numbers; a type left out stays as it is. 0 = out, 1+ = have.
+export async function setQty(list, change, add = false) {
+  const keys = list.map((c) => c.key);
+  const before = new Map(stock);
+  for (const k of keys) {
+    const next = { ...(stock.get(k) || NONE) };
+    for (const [t] of TYPES) {
+      const v = change[t];
+      if (v === undefined || v === null) continue;
+      const n = Math.max(0, Math.min(999, add ? (next[t + "_n"] || 0) + v : v));
+      next[t + "_n"] = n;
+      next[t] = n > 0 ? 1 : 2;
+    }
+    if (!add) next.at = new Date().toISOString();
+    stock.set(k, next);
+  }
+  emit();
+  if (!hasCloud) return;
+  try {
+    const sb = await getClient();
+    for (let i = 0; i < keys.length; i += 1000) {
+      const { error } = await sb.rpc("set_polish_qty", {
+        p_token: getToken(), p_keys: keys.slice(i, i + 1000),
+        p_gel: change.gel ?? null, p_reg: change.reg ?? null, p_dip: change.dip ?? null, p_add: add,
+      });
+      if (error) {
+        if (/not_manager/.test(error.message)) lostManager();
+        throw new Error(clean(error));
+      }
+    }
+    saveStockCache();
+  } catch (e) {
+    stock = before;
+    emit();
+    throw e;
+  }
+}
+
 // change stock for one or many shades; change = { gel?, reg?, dip? } (a type left out stays as it is).
 // Shows right away, then syncs to every device.
 export async function setStock(list, change) {
@@ -116,7 +163,13 @@ export async function setStock(list, change) {
   const before = new Map(stock);
   for (const k of keys) {
     const next = { ...(stock.get(k) || NONE) };
-    for (const [t] of TYPES) if (change[t] !== undefined && change[t] !== null) next[t] = change[t];
+    for (const [t] of TYPES) {
+      const v = change[t];
+      if (v === undefined || v === null) continue;
+      next[t] = v;
+      const n = t + "_n";
+      if (v === 0) next[n] = null; else if (v === 2) next[n] = 0; else if (next[n] === 0) next[n] = null;
+    }
     if (next.gel || next.reg || next.dip) stock.set(k, next);
     else stock.delete(k);
   }

@@ -3,7 +3,7 @@ import { X, Send, Loader2, Bot, Check, Mic, Square } from "lucide-react";
 import Swatch from "./Swatch.jsx";
 import { getClient } from "./db.js";
 import { getToken, lostManager } from "./auth.js";
-import { setStock, matchScore, norm, TYPES } from "./colors.js";
+import { setStock, setQty, matchScore, norm, TYPES } from "./colors.js";
 
 // AI helper for the Colors tab. The manager types a request in any words ("đánh dấu HANG 001 tới 048
 // có gel và dip", "DND 607 hết dip"); the AI turns it into a plan, the app finds the exact colors and
@@ -58,6 +58,8 @@ const EXAMPLES = [
   "DND 607 hết dip",
   "Honey's 312 đến 320 có gel",
   "Bỏ regular của OPI N25",
+  "DND 607 gel còn 3, dip 2",
+  "Mới mua thêm 2 chai gel OPI Big Apple Red",
 ];
 const STATE = { have: 1, out: 2, none: 0 };
 const STATE_LABEL = { have: "Have", out: "Out", none: "Not carried" };
@@ -127,8 +129,18 @@ const changeOf = (a) => {
   return ch;
 };
 
+// counts from a set_qty action: { gel?: n, reg?: n, dip?: n }
+const qtyOfAction = (a) => {
+  const q = {};
+  for (const [t] of TYPES) {
+    const v = a[t + "_n"];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0) q[t] = Math.round(v);
+  }
+  return q;
+};
+
 function PlanCard({ plan }) {
-  const { brand, list, missing, change } = plan;
+  const { brand, list, missing, change, qty, add } = plan;
   return (
     <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-2">
       <p className="text-sm font-bold text-brand-charcoal">
@@ -152,7 +164,12 @@ function PlanCard({ plan }) {
             {label}: {["Not carried", "Have", "Out"][change[t]]}
           </span>
         ))}
-        {!Object.keys(change).length && <span className="text-xs text-brand-softSlate">No stock change</span>}
+        {qty && TYPES.filter(([t]) => qty[t] !== undefined).map(([t, label]) => (
+          <span key={t} className={`text-xs font-bold px-2 py-1 rounded-lg text-white ${add ? "bg-emerald-600" : qty[t] === 0 ? "bg-rose-600" : "bg-sky-600"}`}>
+            {label}: {add ? `+${qty[t]} (bought)` : `count ${qty[t]}`}
+          </span>
+        ))}
+        {!Object.keys(change).length && !(qty && Object.keys(qty).length) && <span className="text-xs text-brand-softSlate">No stock change</span>}
       </div>
       {missing.length > 0 && <p className="text-xs text-amber-700">Not found: {missing.join(", ")}</p>}
     </div>
@@ -196,7 +213,11 @@ export default function ColorsAI({ colors, onClose, onSearch, onMessage }) {
       if (res?.error === "not_manager") { lostManager(); throw new Error("Please enter the manager PIN again."); }
       if (res?.error) throw new Error(res.error);
       const actions = Array.isArray(res?.actions) ? res.actions : [];
-      const plans = actions.filter((a) => a.type === "set_stock").map((a) => ({ ...resolve(a, colors, brands), change: changeOf(a) }));
+      const plans = actions
+        .filter((a) => a.type === "set_stock" || a.type === "set_qty")
+        .map((a) => a.type === "set_qty"
+          ? { ...resolve(a, colors, brands), change: {}, qty: qtyOfAction(a), add: Boolean(a.add) }
+          : { ...resolve(a, colors, brands), change: changeOf(a) });
       const search = actions.find((a) => a.type === "search");
       setChat((c) => [
         ...c.map((x, j) => (j === myIndex && audio ? { ...x, text: res?.heard ? `🎤 ${res.heard}` : "🎤 (voice)" } : x)),
@@ -262,8 +283,14 @@ export default function ColorsAI({ colors, onClose, onSearch, onMessage }) {
     try {
       let n = 0;
       for (const p of item.plans) {
-        if (!p.list.length || !Object.keys(p.change).length) continue;
-        await setStock(p.list, p.change);
+        if (!p.list.length) continue;
+        if (p.qty) {
+          if (!Object.keys(p.qty).length) continue;
+          await setQty(p.list, p.qty, p.add);
+        } else {
+          if (!Object.keys(p.change).length) continue;
+          await setStock(p.list, p.change);
+        }
         n += p.list.length;
       }
       setChat((c) => c.map((x, j) => (j === i ? { ...x, applying: false, done: true } : x)));
