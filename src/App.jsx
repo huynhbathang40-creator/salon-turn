@@ -430,7 +430,7 @@ export default function App() {
   const callPair = (tech, fromStandby = false) => !isOwner ? (
     <button
       onClick={() => callTechnician(tech.id, fromStandby)}
-      className="shrink-0 bg-emerald-600 active:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider px-3.5 py-2.5 rounded-xl shadow-sm"
+      className="shrink-0 bg-emerald-600 active:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider px-4 py-3.5 sm:px-3.5 sm:py-2.5 rounded-xl shadow-sm"
     >
       CALL
     </button>
@@ -438,13 +438,13 @@ export default function App() {
     <div className="flex shrink-0 rounded-xl overflow-hidden shadow-sm">
       <button
         onClick={() => callTechnician(tech.id, fromStandby)}
-        className="bg-emerald-600 active:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider px-3 sm:px-3.5 py-2.5"
+        className="bg-emerald-600 active:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider px-3.5 sm:px-3.5 py-3.5 sm:py-2.5"
       >
         CALL
       </button>
       <button
         onClick={() => logSmall(tech.id)}
-        className="bg-sky-50 active:bg-sky-100 text-sky-800 border-l-2 border-white font-extrabold text-xs px-2.5 py-2.5"
+        className="bg-sky-50 active:bg-sky-100 text-sky-800 border-l-2 border-white font-extrabold text-xs px-3.5 py-3.5 sm:px-2.5 sm:py-2.5"
         aria-label={`+1 customer under $30 for ${tech.name}`}
       >
         +1
@@ -495,7 +495,10 @@ export default function App() {
               <Gem size={20} />
             </div>
             <div>
-              <h1 className="font-serif font-bold text-[17px] min-[400px]:text-lg leading-tight sm:text-2xl text-brand-charcoal tracking-tight">Nail Salon Call Manager</h1>
+              <h1 className="font-serif font-bold text-lg leading-tight sm:text-2xl text-brand-charcoal tracking-tight">
+                <span className="sm:hidden">Salon Turn</span>
+                <span className="hidden sm:inline">Nail Salon Call Manager</span>
+              </h1>
               <p className="text-[11px] uppercase tracking-widest hidden min-[400px]:block text-brand-gold font-semibold">Turn Tracking & Management</p>
             </div>
           </div>
@@ -524,14 +527,15 @@ export default function App() {
           </div>
         </div>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-2.5">
-          <div className={`flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1 ${canEdit ? "max-w-md sm:max-w-xl" : "max-w-xs sm:max-w-md"}`}>
-            {[["turns", "Turns"], ["tips", canEdit ? "Tips & Reviews" : "Tips"], ["pay", "Pay"], ...(canEdit ? [["colors", "Colors"]] : [])].map(([key, label]) => (
+          <div className={`flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1 overflow-x-auto no-scrollbar ${canEdit ? "max-w-md sm:max-w-xl" : "max-w-xs sm:max-w-md"}`}>
+            {[["turns", "Turns", "Turns"], ["tips", canEdit ? "Tips & Reviews" : "Tips", "Tips"], ["pay", "Pay", "Pay"], ...(canEdit ? [["colors", "Colors", "Colors"]] : [])].map(([key, label, short]) => (
               <button
                 key={key}
                 onClick={() => goTab(key)}
-                className={`flex-1 px-2 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition flex items-center justify-center gap-1.5 ${tab === key ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}
+                className={`flex-1 px-2 py-2.5 sm:py-2 rounded-lg text-sm font-bold whitespace-nowrap transition flex items-center justify-center gap-1.5 ${tab === key ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}
               >
-                {label}
+                <span className="sm:hidden">{short}</span>
+                <span className="hidden sm:inline">{label}</span>
                 {key === "tips" && canEdit && lowReviews > 0 && (
                   <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center" aria-label={`${lowReviews} low ratings`}>
                     {lowReviews}★
@@ -582,25 +586,25 @@ export default function App() {
         )}
 
         {/* HERO & TOAST */}
-        <div className="relative rounded-3xl p-6 sm:p-8 border border-brand-borderGold/60 shadow-sm overflow-hidden hero-dots">
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+        <div className="relative rounded-3xl p-4 sm:p-8 border border-brand-borderGold/60 shadow-sm overflow-hidden hero-dots">
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-6">
             <div>
-              <span className="inline-block px-3 py-1 rounded-full bg-brand-lightGold text-brand-gold text-xs font-semibold uppercase tracking-wider mb-2 border border-brand-borderGold/50">
+              <span className="hidden sm:inline-block px-3 py-1 rounded-full bg-brand-lightGold text-brand-gold text-xs font-semibold uppercase tracking-wider mb-2 border border-brand-borderGold/50">
                 High-End Salon System
               </span>
-              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-brand-charcoal">Real-Time Turn Dispatch</h2>
-              <p className="text-sm text-brand-softSlate mt-1 max-w-xl">
+              <h2 className="font-serif text-xl sm:text-3xl font-bold text-brand-charcoal">Real-Time Turn Dispatch</h2>
+              <p className="hidden sm:block text-sm text-brand-softSlate mt-1 max-w-xl">
                 {isCloud
                   ? "Synchronized live queue management for salon floor managers and technicians across all devices."
                   : "Running on this device only. Set up Supabase in src/config.js to sync across devices."}
               </p>
             </div>
             <div className="flex items-center gap-3">
-              <div className="px-4 py-2.5 rounded-2xl bg-brand-warmIvory border border-brand-borderLight text-center min-w-[120px]">
+              <div className="flex-1 md:flex-none px-4 py-2.5 rounded-2xl bg-brand-warmIvory border border-brand-borderLight text-center min-w-[120px]">
                 <span className="block text-[10px] uppercase tracking-wider text-brand-softSlate font-medium">In Queue</span>
                 <span className="font-serif text-2xl font-bold text-brand-gold">{data.turnPosition.length}</span>
               </div>
-              <div className="px-4 py-2.5 rounded-2xl bg-brand-warmIvory border border-brand-borderLight text-center min-w-[120px]">
+              <div className="flex-1 md:flex-none px-4 py-2.5 rounded-2xl bg-brand-warmIvory border border-brand-borderLight text-center min-w-[120px]">
                 <span className="block text-[10px] uppercase tracking-wider text-brand-softSlate font-medium">{isOwner ? "Customers Today" : "Calls Today"}</span>
                 <span className="font-serif text-2xl font-bold text-brand-charcoal">{isOwner ? data.history.length : data.history.filter((h) => h.kind !== "small").length}</span>
               </div>
@@ -897,7 +901,7 @@ export default function App() {
                               <span className="truncate">{tech.name}</span>
                               {isStarred && <span className="text-brand-gold font-black">★</span>}
                               {plusBadge(tech)}
-                              {callLink(tech, 28)}
+                              {callLink(tech, 34)}
                             </div>
                             {index === 0 && (
                               <span className="inline-block whitespace-nowrap text-[10px] uppercase tracking-wider font-bold bg-brand-gold text-white px-2 py-0.5 rounded-full">Next Up</span>
@@ -908,7 +912,7 @@ export default function App() {
                         {canEdit && <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
                           <button
                             onClick={() => toggleStar(tech.id)}
-                            className={`w-9 h-9 rounded-xl text-base font-bold flex items-center justify-center ${
+                            className={`w-11 h-11 sm:w-9 sm:h-9 rounded-xl text-base font-bold flex items-center justify-center ${
                               isStarred ? "bg-brand-gold text-white shadow-sm" : "bg-white border border-brand-borderLight text-brand-softSlate"
                             }`}
                             aria-label="Priority"
@@ -918,7 +922,7 @@ export default function App() {
                           {callPair(tech)}
                           <button
                             onClick={() => setConfirmRemoveId(id)}
-                            className="w-9 h-9 rounded-xl bg-white border border-brand-borderLight text-rose-600 flex items-center justify-center"
+                            className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl bg-white border border-brand-borderLight text-rose-600 flex items-center justify-center"
                             aria-label={`Remove ${tech.name} from turn`}
                           >
                             <X size={16} />

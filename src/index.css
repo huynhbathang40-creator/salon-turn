@@ -11,6 +11,11 @@ body {
 }
 button { cursor: pointer; touch-action: manipulation; }
 
+/* consistent keyboard / accessibility focus ring in the salon gold */
+:focus-visible { outline: 2px solid #C5A059; outline-offset: 2px; border-radius: 0.5rem; }
+html.dark :focus-visible { outline-color: #d6b36c; }
+
+
 .pt-safe { padding-top: env(safe-area-inset-top); }
 .pb-safe { padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); }
 .mb-safe { margin-bottom: env(safe-area-inset-bottom); }
