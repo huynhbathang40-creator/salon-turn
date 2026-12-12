@@ -195,7 +195,7 @@ function SpotEditor({ drawer, slot, spot, nameOf, preview, onClose, onFill, onMe
         {slot && (slot.taken
           ? <button onClick={() => go(slot.code, false)} className="h-12 rounded-2xl border border-brand-borderLight font-bold flex items-center justify-center gap-1.5"><Undo2 size={18} /> Put back</button>
           : <button onClick={() => go(slot.code, true)} className="h-12 rounded-2xl border border-brand-borderLight font-bold flex items-center justify-center gap-1.5"><PackageOpen size={18} /> Taken out</button>)}
-        {slot && <button onClick={() => go("")} className="h-12 rounded-2xl border border-rose-200 text-rose-700 font-bold flex items-center justify-center gap-1.5"><Trash2 size={18} /> Clear spot</button>}
+        {slot && <button onClick={() => window.confirm(`Remove ${slot.code} from this spot?`) && go("")} className="h-12 rounded-2xl border border-rose-200 text-rose-700 font-bold flex items-center justify-center gap-1.5"><Trash2 size={18} /> Clear spot</button>}
         <button onClick={() => { onClose(); onFill(); }} className="col-span-2 h-12 rounded-2xl border border-brand-borderLight font-bold flex items-center justify-center gap-1.5"><ListOrdered size={18} /> Fill in order from here</button>
       </div>
     </Sheet>
