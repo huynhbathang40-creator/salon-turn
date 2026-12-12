@@ -9,6 +9,8 @@ import PhotoMatch from "./PhotoMatch.jsx";
 import ColorsAI from "./ColorsAI.jsx";
 import SuppliesView from "./SuppliesView.jsx";
 import StockView from "./StockView.jsx";
+import DrawersView from "./DrawersView.jsx";
+import { useDrawers, findCode } from "./drawers.js";
 import { useSupplies } from "./supplies.js";
 
 // Colors tab (manager / owner only): type a shade name or number, see the brand, number and main color.
@@ -44,6 +46,7 @@ const lineText = (c) => {
 
 export default function ColorsView({ onMessage }) {
   const { colors, loadError } = useColors();
+  useDrawers(); // so the drawer shown on each row stays current
   const [query, setQuery] = useState("");
   const q = useDeferredValue(query);
   const [brand, setBrand] = useState("");
@@ -132,8 +135,8 @@ export default function ColorsView({ onMessage }) {
   const needCount = supplies.filter((x) => x.status > 0).length + colors.filter(isOut).length;
   const switcher = (
     <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
-      {[["colors", "Colors"], ["stock", "Stock"], ["supplies", "Out of stock"]].map(([k, l]) => (
-        <button key={k} onClick={() => setView(k)} className={`flex-1 h-10 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${view === k ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}>
+      {[["colors", "Colors"], ["stock", "Stock"], ["drawers", "Drawers"], ["supplies", "Out of stock"]].map(([k, l]) => (
+        <button key={k} onClick={() => setView(k)} className={`flex-1 h-10 px-1 rounded-lg text-[13px] sm:text-sm font-bold whitespace-nowrap flex items-center justify-center gap-1 ${view === k ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}>
           {l}
           {k === "supplies" && needCount > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-rose-600 text-white text-[11px] font-black flex items-center justify-center">{needCount}</span>}
         </button>
@@ -145,6 +148,14 @@ export default function ColorsView({ onMessage }) {
       <div className="max-w-3xl mx-auto space-y-4">
         {switcher}
         <StockView colors={colors} onMessage={onMessage} />
+      </div>
+    );
+  }
+  if (view === "drawers") {
+    return (
+      <div className="max-w-3xl md:max-w-5xl mx-auto space-y-4">
+        {switcher}
+        <DrawersView colors={colors} onMessage={onMessage} />
       </div>
     );
   }
@@ -385,6 +396,7 @@ function ColorRow({ c, dim, onOpen, onChange }) {
             <b className={dim ? "" : "text-brand-charcoal"}>{c.b}</b>
             {c.c && <> · <b className={dim ? "" : "text-brand-charcoal"}>{codeText(c)}</b></>}
             {lineText(c) && lineText(c) !== c.b && <> · {lineText(c)}</>}
+            {c.c && findCode(c.c, c.b).length > 0 && <> · <b className="text-amber-700">Drawer {[...new Set(findCode(c.c, c.b).map((s) => s.drawer))].join(", ")}</b></>}
           </span>
           <span className="flex items-center gap-2 mt-0.5 text-[11px] text-brand-softSlate">
             {c.f && (
