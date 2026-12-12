@@ -75,33 +75,35 @@ function DrawerSettings({ drawer, onClose, onMessage, onSaved }) {
 }
 
 // type numbers one after another; Enter saves and moves to the next spot (lane 1 front → back, then lane 2…)
-function FillMode({ drawer, layer, start, slots, nameOf, onClose, onMessage }) {
+function FillMode({ drawer, layer, start, slots, nameOf, onClose, onMessage, onLayer }) {
+  // top layer first (lane 1 front → back, lane 2…), then the layer below
   const order = useMemo(() => {
     const o = [];
-    for (let lane = 1; lane <= drawer.lanes; lane++) for (let pos = 1; pos <= drawer.depth; pos++) o.push({ lane, pos });
+    for (let ly = 1; ly <= drawer.layers; ly++) for (let lane = 1; lane <= drawer.lanes; lane++) for (let pos = 1; pos <= drawer.depth; pos++) o.push({ layer: ly, lane, pos });
     return o;
-  }, [drawer.lanes, drawer.depth]);
-  const [i, setI] = useState(Math.max(0, order.findIndex((p) => p.lane === start.lane && p.pos === start.pos)));
+  }, [drawer.lanes, drawer.depth, drawer.layers]);
+  const [i, setI] = useState(Math.max(0, order.findIndex((p) => p.layer === layer && p.lane === start.lane && p.pos === start.pos)));
   const spot = order[i];
-  const cur = slots.find((s) => s.layer === layer && s.lane === spot.lane && s.pos === spot.pos);
+  useEffect(() => { onLayer?.(spot.layer); }, [spot.layer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cur = slots.find((s) => s.layer === spot.layer && s.lane === spot.lane && s.pos === spot.pos);
   const [text, setText] = useState(cur?.code || "");
   const input = useRef(null);
   useEffect(() => { setText(cur?.code || ""); input.current?.focus(); input.current?.select(); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = (d) => setI((x) => Math.max(0, Math.min(order.length - 1, x + d)));
   function next() {
     const c = normCode(text);
-    if (c !== (cur?.code || "")) saveSlot(drawer.name, layer, spot.lane, spot.pos, c).catch((e) => onMessage?.(e.message));
+    if (c !== (cur?.code || "")) saveSlot(drawer.name, spot.layer, spot.lane, spot.pos, c).catch((e) => onMessage?.(e.message));
     if (i + 1 >= order.length) { onMessage?.(`Drawer ${drawer.name} filled.`); onClose(); } else step(1);
   }
   const name = nameOf(text);
   return (
     <Sheet onClose={onClose}>
       <div className="flex items-center justify-between">
-        <p className="text-sm font-bold text-brand-softSlate">Fill drawer {drawer.name}{drawer.layers > 1 ? ` · ${layer === 1 ? "top" : "layer " + layer}` : ""} · {i + 1} of {order.length}</p>
+        <p className="text-sm font-bold text-brand-softSlate">Fill drawer {drawer.name} · {i + 1} of {order.length}</p>
         <button onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-full bg-brand-warmIvory flex items-center justify-center"><X size={18} /></button>
       </div>
       <div className="h-1.5 rounded-full bg-brand-warmIvory overflow-hidden"><div className="h-full bg-brand-charcoal" style={{ width: `${((i + 1) / order.length) * 100}%` }} /></div>
-      <p className="text-2xl font-black text-brand-charcoal">Lane {spot.lane} · box {spot.pos}</p>
+      <p className="text-2xl font-black text-brand-charcoal">{drawer.layers > 1 && <span className={`mr-2 align-middle text-sm px-2 py-1 rounded-lg ${spot.layer === 1 ? "bg-sky-100 text-sky-800" : "bg-violet-100 text-violet-800"}`}>{spot.layer === 1 ? "Top layer" : spot.layer === drawer.layers ? "Bottom layer" : "Layer " + spot.layer}</span>}Lane {spot.lane} · box {spot.pos}</p>
       <p className="text-xs text-brand-softSlate -mt-3">Box 1 is the one by the handle. Leave empty for an empty spot.</p>
       <input
         ref={input}
@@ -235,7 +237,7 @@ export default function DrawersView({ colors, onMessage }) {
       {!drawer && <p className="text-sm text-brand-softSlate py-8 text-center">Add a drawer to start.</p>}
       {drawer && (
         <div className="grid md:grid-cols-2 gap-3 items-start">
-          <Drawer3D drawer={drawer} slots={mine} hits={hits} hexOf={hexOf} />
+          <Drawer3D drawer={drawer} slots={mine} hits={hits} hexOf={hexOf} layer={layer} />
           <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-2">
             <div className="flex items-center gap-2">
               <p className="flex-1 text-sm text-brand-softSlate"><b className="text-brand-charcoal">Drawer {drawer.name}</b> · {filled}/{drawer.lanes * drawer.depth * drawer.layers} spots{taken ? ` · ${taken} taken out` : ""}</p>
@@ -247,9 +249,10 @@ export default function DrawersView({ colors, onMessage }) {
                 {Array.from({ length: drawer.layers }, (_, k) => k + 1).map((l) => {
                   const n = found.filter((s) => s.drawer === drawer.name && s.layer === l).length;
                   return (
-                    <button key={l} onClick={() => setLayer(l)} className={`flex-1 h-9 rounded-lg text-sm font-bold flex items-center justify-center gap-1 ${layer === l ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}>
+                    <button key={l} onClick={() => setLayer(l)} className={`flex-1 h-11 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${layer === l ? (l === 1 ? "bg-sky-600 text-white shadow-sm" : "bg-violet-600 text-white shadow-sm") : "text-brand-softSlate"}`}>
                       {l === 1 ? "Top layer" : l === drawer.layers ? "Bottom layer" : `Layer ${l}`}
-                      {n > 0 && <span className="w-2 h-2 rounded-full bg-amber-500" />}
+                      <span className="text-xs font-normal">{mine.filter((x) => x.layer === l).length}/{drawer.lanes * drawer.depth}</span>
+                      {n > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[11px] font-black flex items-center justify-center">{n}</span>}
                     </button>
                   );
                 })}
@@ -284,7 +287,7 @@ export default function DrawersView({ colors, onMessage }) {
         <SpotEditor drawer={drawer} spot={edit} slot={mine.find((s) => s.layer === edit.layer && s.lane === edit.lane && s.pos === edit.pos)} nameOf={nameOf}
           onClose={() => setEdit(null)} onFill={() => setFill({ lane: edit.lane, pos: edit.pos })} onMessage={onMessage} />
       )}
-      {fill && drawer && <FillMode drawer={drawer} layer={layer} start={fill} slots={mine} nameOf={nameOf} onClose={() => setFill(null)} onMessage={onMessage} />}
+      {fill && drawer && <FillMode drawer={drawer} layer={layer} start={fill} slots={mine} nameOf={nameOf} onClose={() => setFill(null)} onMessage={onMessage} onLayer={setLayer} />}
       {settings && <DrawerSettings drawer={settings === "new" ? null : settings} onClose={() => setSettings(null)} onMessage={onMessage} onSaved={(n) => n && setSel(n)} />}
     </div>
   );

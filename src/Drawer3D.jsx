@@ -36,7 +36,7 @@ function frontLabel(THREE, name) {
   return t;
 }
 
-export default function Drawer3D({ drawer, slots, hits, hexOf, height = 300 }) {
+export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height = 300 }) {
   const box = useRef(null);
   const api = useRef(null);
   const [ready, setReady] = useState(false);
@@ -188,18 +188,19 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, height = 300 }) {
       const hi = hits.has(slotKey(x));
       const spot = `${x.lane}|${x.pos}`;
       const above = hitSpots.has(spot) && !hi && x.layer < (lowestHit.get(spot) || 0);
-      const ghost = x.taken || above;
-      const side = new THREE.MeshLambertMaterial({ color: hi ? 0xba7517 : 0x9e2424, transparent: ghost, opacity: ghost ? 0.18 : 1 });
-      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi), transparent: ghost, opacity: ghost ? 0.25 : 1 });
+      const lifted = x.layer < layer; // looking at a lower layer: the layers above are lifted off, see-through
+      const ghost = x.taken || above || lifted;
+      const side = new THREE.MeshLambertMaterial({ color: hi ? 0xba7517 : 0x9e2424, transparent: ghost, opacity: lifted ? 0.07 : ghost ? 0.18 : 1, depthWrite: !ghost });
+      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi), transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(LANE_W - 0.07, BOX_H, BOX_D - 0.03), [side, side, top, side, side, side]);
       const base = s.floorY + 0.03 + BOX_H / 2 + (drawer.layers - x.layer) * BOX_H;
       const lift = hi ? 0.45 + (x.layer - 1) * BOX_H : 0; // a match in a lower layer rises above the top layer
       mesh.position.set((x.lane - (drawer.lanes + 1) / 2) * LANE_W, base, -0.3 - (x.pos - 1) * BOX_D);
       tray.add(mesh);
-      s.boxes.push({ mesh, target: base + lift });
+      s.boxes.push({ mesh, target: base + (lifted ? 1.6 : hi ? (x.layer === layer ? 0.45 : lift) : 0) });
     }
     s.kick();
-  }, [ready, shape, hitKey, slotSig, hexOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, shape, hitKey, slotSig, hexOf, layer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const reset = () => { const s = api.current; if (s) { s.view.ry = -0.22; s.view.rx = 0; s.kick(); } };
 
