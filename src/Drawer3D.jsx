@@ -7,9 +7,10 @@ import { slotKey, layerLayout } from "./drawers.js";
 // three.js is loaded only when this is first shown, so the rest of the app stays fast.
 
 const LANE_W = 1.07, BOX_D = 0.39, BOX_H = 0.3;
+const TEXT_TURN = Math.PI / 2;
 
 // tall = a box standing with its long side front → back (rows across the drawer)
-function boxTop(THREE, code, hex, hi, tall = false) {
+function boxTop(THREE, code, hex, hi, tall = false, turn = false) {
   const c = document.createElement("canvas");
   const W = tall ? 96 : 256, Hh = tall ? 256 : 96;
   c.width = W; c.height = Hh;
@@ -22,7 +23,7 @@ function boxTop(THREE, code, hex, hi, tall = false) {
   x.fillStyle = "#fff"; x.beginPath(); x.arc(mx, my, 38, 0, 7); x.fill();
   x.fillStyle = hi ? "#412402" : "#111";
   x.font = `bold ${code.length > 4 ? 22 : 30}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
-  x.fillText(code, mx, my + 2);
+  x.save(); x.translate(mx, my + (tall ? 0 : 2)); if (turn) x.rotate(TEXT_TURN); x.fillText(code, 0, 0); x.restore();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -62,7 +63,7 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       scene.add(dl);
       const root = new THREE.Group();
       scene.add(root);
-      const view = { ry: -0.22, rx: 0 };
+      const view = { ry: -0.22, rx: 0, base: -0.22 };
 
       let raf = 0, moving = 0;
       const frame = () => {
@@ -91,7 +92,7 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       const down = (e) => { drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture?.(e.pointerId); };
       const move = (e) => {
         if (!drag) return;
-        view.ry = Math.max(-1.2, Math.min(1.2, view.ry + (e.clientX - drag.x) * 0.01));
+        view.ry = Math.max(view.base - 1.2, Math.min(view.base + 1.2, view.ry + (e.clientX - drag.x) * 0.01));
         view.rx = Math.max(-0.35, Math.min(0.4, view.rx + (e.clientY - drag.y) * 0.005));
         drag = { x: e.clientX, y: e.clientY };
         kick();
@@ -169,10 +170,24 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
     s.tray = tray; s.trayTarget = D + 0.1; s.floorY = floorY; s.W = W; s.D = D;
 
     // camera looking down into the open drawer, like standing in front of it
-    const far = Math.max(W, D) * 1.05 + 1.2;
-    s.cam.position.set(W * 0.1, far * 1.0, D + far * 0.62);
-    s.cam.lookAt(0, floorY - 0.6, D * 0.5);
-    s.view.ry = -0.22; s.view.rx = 0;
+    // turned = a "rows across" layer, shown turned 90° to the left (back of the drawer on the left,
+    // handle on the right, each row read top → bottom), the same way the drawer map is drawn
+    s.frame = (turned) => {
+      const far = Math.max(W, D) * 1.05 + 1.2;
+      if (turned) {
+        s.cam.position.set(D * 0.55, far * 1.25, W * 0.5 + far * 0.3);
+        s.cam.lookAt(D * 0.55, floorY - 0.3, 0.35);
+        s.view.base = Math.PI / 2;
+      } else {
+        s.cam.position.set(W * 0.1, far * 1.0, D + far * 0.62);
+        s.cam.lookAt(0, floorY - 0.6, D * 0.5);
+        s.view.base = -0.22;
+      }
+      s.view.ry = s.view.base; s.view.rx = 0;
+      s.turned = turned;
+      s.kick();
+    };
+    s.frame(false);
     s.kick();
   }, [ready, shape]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -188,6 +203,8 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
     const hitSpots = new Set(slots.filter((x) => hits.has(slotKey(x))).map((x) => `${x.lane}|${x.pos}`));
     const lowestHit = new Map(); // lane|pos -> deepest layer with a match (boxes above it get out of the way)
     slots.forEach((x) => { if (hits.has(slotKey(x))) lowestHit.set(`${x.lane}|${x.pos}`, Math.max(lowestHit.get(`${x.lane}|${x.pos}`) || 0, x.layer)); });
+    const turned = layerLayout(drawer, layer).type === "rows";
+    if (s.turned !== turned) s.frame(turned);
     const inW = s.W - 0.2, inD = s.D - 0.2;
     // where a spot sits on the drawer floor: [x, z, width, depth, standing]
     const place = (x) => {
@@ -211,7 +228,7 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       const lifted = x.layer < layer; // looking at a lower layer: the layers above are lifted off, see-through
       const ghost = x.taken || above || lifted;
       const side = new THREE.MeshLambertMaterial({ color: hi ? 0xba7517 : 0x9e2424, transparent: ghost, opacity: lifted ? 0.07 : ghost ? 0.18 : 1, depthWrite: !ghost });
-      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi, at[4]), transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
+      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi, at[4], layerLayout(drawer, x.layer).type === "rows"), transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(at[2] - 0.05, BOX_H, at[3] - 0.03), [side, side, top, side, side, side]);
       const base = s.floorY + 0.03 + BOX_H / 2 + (drawer.layers - x.layer) * BOX_H;
       const lift = hi ? 0.45 + (x.layer - 1) * BOX_H : 0; // a match in a lower layer rises above the top layer
@@ -222,7 +239,7 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
     s.kick();
   }, [ready, shape, hitKey, slotSig, hexOf, layer]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const reset = () => { const s = api.current; if (s) { s.view.ry = -0.22; s.view.rx = 0; s.kick(); } };
+  const reset = () => { const s = api.current; if (s) { s.view.ry = s.view.base; s.view.rx = 0; s.kick(); } };
 
   return (
     <div className="relative rounded-2xl bg-brand-warmIvory border border-brand-borderLight overflow-hidden" style={{ touchAction: "none", cursor: "grab" }}>
