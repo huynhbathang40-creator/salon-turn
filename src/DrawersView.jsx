@@ -27,6 +27,8 @@ function Sheet({ onClose, children }) {
   );
 }
 
+const layerName = (d, l) => (l === 1 ? "Top layer" : l === d.layers ? "Bottom layer" : `Layer ${l}`);
+
 // what one spot holds: a DND box is 1 gel + 1 regular; a few spots hold only one bottle
 function KindPicker({ value, onChange }) {
   return (
@@ -88,7 +90,7 @@ function DrawerSettings({ drawer, onClose, onMessage, onSaved }) {
         <Num label="Boxes per lane" value={f.depth} onChange={set("depth")} max={30} />
         <Num label="Layers" value={f.layers} onChange={set("layers")} max={3} />
       </div>
-      <p className="text-xs text-brand-softSlate">{f.lanes} × {f.depth}{f.layers > 1 ? ` × ${f.layers} layers` : ""} = {f.lanes * f.depth * f.layers} boxes. Making a drawer smaller clears the spots that no longer fit.</p>
+      <p className="text-xs text-brand-softSlate">{f.lanes} × {f.depth} = {f.lanes * f.depth} boxes{f.layers > 1 ? ` in each layer (${f.layers} layers)` : ""}. Making a drawer smaller clears the spots that no longer fit.</p>
       <div className="flex gap-2">
         {drawer && <button onClick={del} className="h-12 px-4 rounded-2xl border border-rose-200 text-rose-700 font-bold flex items-center gap-1.5"><Trash2 size={18} /> Delete</button>}
         <button onClick={go} disabled={busy} className="flex-1 h-12 rounded-2xl bg-brand-charcoal text-white font-bold disabled:opacity-50">Save</button>
@@ -107,6 +109,7 @@ function FillMode({ drawer, layer, start, slots, nameOf, preview, onClose, onMes
   }, [drawer.lanes, drawer.depth, drawer.layers]);
   const [i, setI] = useState(Math.max(0, order.findIndex((p) => p.layer === layer && p.lane === start.lane && p.pos === start.pos)));
   const spot = order[i];
+  const per = drawer.lanes * drawer.depth; // each layer is counted on its own, like its own drawer
   useEffect(() => { onLayer?.(spot.layer); }, [spot.layer]); // eslint-disable-line react-hooks/exhaustive-deps
   const cur = slots.find((s) => s.layer === spot.layer && s.lane === spot.lane && s.pos === spot.pos);
   const [text, setText] = useState(cur?.code || "");
@@ -117,16 +120,17 @@ function FillMode({ drawer, layer, start, slots, nameOf, preview, onClose, onMes
   function next() {
     const c = normCode(text);
     if (c !== (cur?.code || "") || (c && kind !== (cur?.kind || "both"))) saveSlot(drawer.name, spot.layer, spot.lane, spot.pos, c, undefined, kind).catch((e) => onMessage?.(e.message));
-    if (i + 1 >= order.length) { onMessage?.(`Drawer ${drawer.name} filled.`); onClose(); } else step(1);
+    if (i + 1 >= order.length) { onMessage?.(`Drawer ${drawer.name} filled.`); onClose(); }
+    else { if ((i + 1) % per === 0) onMessage?.(`${layerName(drawer, spot.layer)} done. Now ${layerName(drawer, spot.layer + 1).toLowerCase()}.`); step(1); }
   }
   const name = nameOf(text);
   return (
     <Sheet onClose={onClose}>
       <div className="flex items-center justify-between">
-        <p className="text-sm font-bold text-brand-softSlate">Fill drawer {drawer.name} · {i + 1} of {order.length}</p>
+        <p className="text-sm font-bold text-brand-softSlate">Fill {drawer.name}{drawer.layers > 1 ? ` · ${layerName(drawer, spot.layer)}` : ""} · {(i % per) + 1} of {per}</p>
         <button onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-full bg-brand-warmIvory flex items-center justify-center"><X size={18} /></button>
       </div>
-      <div className="h-1.5 rounded-full bg-brand-warmIvory overflow-hidden"><div className="h-full bg-brand-charcoal" style={{ width: `${((i + 1) / order.length) * 100}%` }} /></div>
+      <div className="h-1.5 rounded-full bg-brand-warmIvory overflow-hidden"><div className="h-full bg-brand-charcoal" style={{ width: `${(((i % per) + 1) / per) * 100}%` }} /></div>
       <p className="text-2xl font-black text-brand-charcoal">{drawer.layers > 1 && <span className={`mr-2 align-middle text-sm px-2 py-1 rounded-lg ${spot.layer === 1 ? "bg-sky-100 text-sky-800" : "bg-violet-100 text-violet-800"}`}>{spot.layer === 1 ? "Top layer" : spot.layer === drawer.layers ? "Bottom layer" : "Layer " + spot.layer}</span>}Lane {spot.lane} · box {spot.pos}</p>
       <p className="text-xs text-brand-softSlate -mt-3">Box 1 is the one by the handle. Leave empty for an empty spot.</p>
       <input
@@ -263,7 +267,6 @@ export default function DrawersView({ colors, onMessage }) {
 
   const mine = drawer ? slots.filter((s) => s.drawer === drawer.name) : [];
   const at = (ln, ps) => mine.find((s) => s.layer === layer && s.lane === ln && s.pos === ps);
-  const filled = mine.length, taken = mine.filter((s) => s.taken).length;
   const typed = q && [...new Set(drawers.map((d) => d.brand))].map((b) => colorOf(b, q)).find(Boolean);
 
   return (
@@ -323,7 +326,7 @@ export default function DrawersView({ colors, onMessage }) {
           <Drawer3D drawer={drawer} slots={mine} hits={hits} hexOf={hexOf} layer={layer} />
           <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-2">
             <div className="flex items-center gap-2">
-              <p className="flex-1 text-sm text-brand-softSlate"><b className="text-brand-charcoal">Drawer {drawer.name}</b> · {filled}/{drawer.lanes * drawer.depth * drawer.layers} spots{taken ? ` · ${taken} taken out` : ""}</p>
+              <p className="flex-1 text-sm text-brand-softSlate"><b className="text-brand-charcoal">Drawer {drawer.name}{drawer.layers > 1 ? ` · ${layerName(drawer, layer)}` : ""}</b> · {mine.filter((x) => x.layer === layer).length}/{drawer.lanes * drawer.depth} boxes{mine.some((x) => x.layer === layer && x.taken) ? ` · ${mine.filter((x) => x.layer === layer && x.taken).length} taken out` : ""}</p>
               <button onClick={() => setFill({ lane: 1, pos: 1 })} aria-label="Fill in order" className="h-9 px-3 rounded-lg border border-brand-borderLight text-sm font-bold flex items-center gap-1"><ListOrdered size={16} /> Fill</button>
               <button onClick={() => setSettings(drawer)} aria-label="Drawer settings" className="w-9 h-9 rounded-lg border border-brand-borderLight flex items-center justify-center"><Settings2 size={16} /></button>
             </div>
