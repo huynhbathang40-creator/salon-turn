@@ -130,8 +130,8 @@ export const hasReg = (s) => (s.kind || "both") !== "gel";
 
 // ---------- layout of one layer ----------
 // "lanes": boxes lie left → right in lanes running front → back (lane 1 = left, pos 1 = by the handle).
-// "rows": boxes stand in rows across the drawer (lane = row, 1 = back; pos 1 = right end), plus an optional
-//         front row of boxes lying sideways by the handle (lane = rows + 1).
+// "rows": `rows` lanes left → right with box 1 at the BACK (pos counts toward the handle), plus an optional
+//         narrow side lane on the right of `front` boxes standing long side front → back (lane = rows + 1).
 export function layerLayout(d, layer) {
   const c = d?.layer_cfg?.[String(layer)];
   if (c && c.rows) return { type: "rows", rows: c.rows, per: c.per || 10, front: c.front || 0 };
@@ -156,7 +156,7 @@ export function spotText(d, s) {
   const L = layerLayout(d, s.layer);
   const ly = d && d.layers > 1 ? ` · ${s.layer === 1 ? "top" : s.layer === d.layers ? "bottom" : "layer " + s.layer} layer` : "";
   if (L.type === "rows") {
-    return s.lane > L.rows ? `front row by the handle · box ${s.pos} from right${ly}` : `row ${s.lane} from back · box ${s.pos} from right${ly}`;
+    return s.lane > L.rows ? `side lane (right) · box ${s.pos} from back${ly}` : `lane ${s.lane} · box ${s.pos} from back${ly}`;
   }
   return `lane ${s.lane} · box ${s.pos} from front${ly}`;
 }

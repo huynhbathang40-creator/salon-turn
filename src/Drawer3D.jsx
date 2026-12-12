@@ -234,18 +234,20 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
     const hitSpots = new Set(slots.filter((x) => hits.has(slotKey(x))).map((x) => `${x.lane}|${x.pos}`));
     const lowestHit = new Map(); // lane|pos -> deepest layer with a match (boxes above it get out of the way)
     slots.forEach((x) => { if (hits.has(slotKey(x))) lowestHit.set(`${x.lane}|${x.pos}`, Math.max(lowestHit.get(`${x.lane}|${x.pos}`) || 0, x.layer)); });
-    const turned = layerLayout(drawer, layer).type === "rows";
+    const turned = false; // every layer is seen from the handle side
     if (s.turned !== turned) s.frame(turned);
     const inW = s.W - 0.2, inD = s.D - 0.2;
     // where a spot sits on the drawer floor: [x, z, width, depth, standing]
     const place = (x) => {
       const L = layerLayout(drawer, x.layer);
       if (L.type === "rows") {
-        const fd = L.front ? BOX_D : 0, rd = (inD - fd) / L.rows;
-        if (x.lane > L.rows) { if (x.pos > L.front) return null; const fw = inW / L.front; return [inW / 2 - (x.pos - 0.5) * fw, -0.2 - fd / 2, fw, BOX_D, false]; }
+        // lanes left → right with box 1 at the back, plus a narrow side lane on the right
+        // (boxes standing long side front → back, each as long as `per / front` boxes)
+        const sw = L.front ? BOX_D : 0, lw = (inW - sw) / L.rows, back = -0.2 - inD;
+        if (x.lane > L.rows) { if (x.pos > L.front) return null; const fl = inD / L.front; return [inW / 2 - sw / 2, back + (x.pos - 0.5) * fl, sw, fl, true]; }
         if (x.pos > L.per) return null;
-        const bw = inW / L.per;
-        return [inW / 2 - (x.pos - 0.5) * bw, -(0.2 + fd + (L.rows - x.lane + 0.5) * rd), bw, rd, true];
+        const dp = inD / L.per;
+        return [-inW / 2 + (x.lane - 0.5) * lw, back + (x.pos - 0.5) * dp, lw, dp, false];
       }
       if (x.lane > L.lanes || x.pos > L.depth) return null;
       return [(x.lane - (L.lanes + 1) / 2) * LANE_W, -0.3 - (x.pos - 1) * BOX_D, LANE_W, BOX_D, false];
@@ -260,7 +262,7 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       const ghost = x.taken || above || lifted;
       const dim = focus && !hi && !ghost;
       const side = new THREE.MeshLambertMaterial({ color: hi ? 0xffc23d : dim ? 0x6b4a4a : 0x9e2424, transparent: ghost, opacity: lifted ? 0.07 : ghost ? 0.18 : 1, depthWrite: !ghost });
-      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi, at[4], layerLayout(drawer, x.layer).type === "rows"), color: dim ? 0x707070 : 0xffffff, transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
+      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi, at[4], false), color: dim ? 0x707070 : 0xffffff, transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(at[2] - 0.05, BOX_H, at[3] - 0.03), [side, side, top, side, side, side]);
       const base = s.floorY + 0.03 + BOX_H / 2 + (drawer.layers - x.layer) * BOX_H;
       const lift = hi ? 0.45 + (x.layer - 1) * BOX_H : 0; // a match in a lower layer rises above the top layer

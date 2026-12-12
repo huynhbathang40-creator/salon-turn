@@ -97,13 +97,13 @@ function DrawerSettings({ drawer, onClose, onMessage, onSaved }) {
             <p className="text-xs font-bold text-brand-charcoal">{f.layers > 1 ? layerName(f, +l) : "Layout"}</p>
             <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
               <button type="button" onClick={() => setCfg(l, null)} className={`flex-1 h-9 rounded-lg text-xs font-bold ${!c ? "bg-white shadow-sm text-brand-charcoal" : "text-brand-softSlate"}`}>Lanes front → back</button>
-              <button type="button" onClick={() => setCfg(l, c || { rows: 5, per: 10, front: 5 })} className={`flex-1 h-9 rounded-lg text-xs font-bold ${c ? "bg-white shadow-sm text-brand-charcoal" : "text-brand-softSlate"}`}>Rows across</button>
+              <button type="button" onClick={() => setCfg(l, c || { rows: 5, per: 10, front: 5 })} className={`flex-1 h-9 rounded-lg text-xs font-bold ${c ? "bg-white shadow-sm text-brand-charcoal" : "text-brand-softSlate"}`}>Lanes + side lane</button>
             </div>
             {c ? (
               <div className="flex gap-2">
-                <Num label="Rows" value={c.rows} onChange={(v) => setCfg(l, { ...c, rows: v })} max={20} />
-                <Num label="Boxes per row" value={c.per} onChange={(v) => setCfg(l, { ...c, per: v })} max={30} />
-                <label className="flex-1 text-xs font-bold text-brand-softSlate">Front row (sideways)
+                <Num label="Lanes" value={c.rows} onChange={(v) => setCfg(l, { ...c, rows: v })} max={20} />
+                <Num label="Boxes per lane" value={c.per} onChange={(v) => setCfg(l, { ...c, per: v })} max={30} />
+                <label className="flex-1 text-xs font-bold text-brand-softSlate">Side lane boxes
                   <input type="number" inputMode="numeric" min={0} max={20} value={c.front} onChange={(e) => setCfg(l, { ...c, front: Math.max(0, Math.min(20, parseInt(e.target.value, 10) || 0)) })}
                     className="mt-1 w-full h-11 rounded-xl border border-brand-borderLight px-3 text-base text-brand-charcoal" />
                 </label>
@@ -154,8 +154,8 @@ function FillMode({ drawer, layer, start, slots, nameOf, preview, onClose, onMes
         <button onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-full bg-brand-warmIvory flex items-center justify-center"><X size={18} /></button>
       </div>
       <div className="h-1.5 rounded-full bg-brand-warmIvory overflow-hidden"><div className="h-full bg-brand-charcoal" style={{ width: `${((inLayer + 1) / per) * 100}%` }} /></div>
-      <p className="text-2xl font-black text-brand-charcoal">{drawer.layers > 1 && <span className={`mr-2 align-middle text-sm px-2 py-1 rounded-lg ${spot.layer === 1 ? "bg-sky-100 text-sky-800" : "bg-violet-100 text-violet-800"}`}>{spot.layer === 1 ? "Top layer" : spot.layer === drawer.layers ? "Bottom layer" : "Layer " + spot.layer}</span>}{layerLayout(drawer, spot.layer).type === "rows" ? (spot.lane > layerLayout(drawer, spot.layer).rows ? `Front row · box ${spot.pos}` : `Row ${spot.lane} · box ${spot.pos}`) : `Lane ${spot.lane} · box ${spot.pos}`}</p>
-      <p className="text-xs text-brand-softSlate -mt-3">{layerLayout(drawer, spot.layer).type === "rows" ? "Row 1 is at the back; box 1 is at the right end." : "Box 1 is the one by the handle."} Leave empty for an empty spot.</p>
+      <p className="text-2xl font-black text-brand-charcoal">{drawer.layers > 1 && <span className={`mr-2 align-middle text-sm px-2 py-1 rounded-lg ${spot.layer === 1 ? "bg-sky-100 text-sky-800" : "bg-violet-100 text-violet-800"}`}>{spot.layer === 1 ? "Top layer" : spot.layer === drawer.layers ? "Bottom layer" : "Layer " + spot.layer}</span>}{layerLayout(drawer, spot.layer).type === "rows" ? (spot.lane > layerLayout(drawer, spot.layer).rows ? `Side lane · box ${spot.pos}` : `Lane ${spot.lane} · box ${spot.pos}`) : `Lane ${spot.lane} · box ${spot.pos}`}</p>
+      <p className="text-xs text-brand-softSlate -mt-3">{layerLayout(drawer, spot.layer).type === "rows" ? "Lane 1 is on the left; box 1 is at the back." : "Box 1 is the one by the handle."} Leave empty for an empty spot.</p>
       <input
         ref={input}
         value={text}
@@ -388,21 +388,21 @@ export default function DrawersView({ colors, onMessage }) {
               };
               const L = layerLayout(drawer, layer);
               if (L.type === "rows") {
-                // turned 90° to the left: each column is one row of the drawer (back on the left, handle on the right),
-                // read top → bottom from the row's right end; the last column is the front row lying sideways
+                // seen from the handle: each column is a lane, box 1 at the back (top); the last column is the side lane
                 const cols = `repeat(${L.rows}, minmax(0, 1fr))${L.front ? " minmax(0, 1.15fr)" : ""}`;
                 const span = L.front ? Math.max(1, Math.floor(L.per / L.front)) : 1;
                 return (
                   <>
+                    <p className="text-[11px] text-center text-brand-softSlate">Back of drawer</p>
                     <div className="grid gap-1" style={{ gridTemplateColumns: cols, gridTemplateRows: `repeat(${L.per}, 2.25rem)`, gridAutoFlow: "column" }}>
                       {Array.from({ length: L.rows }, (_, k) => k + 1).flatMap((lane) => Array.from({ length: L.per }, (_, j) => cell(lane, j + 1)))}
                       {Array.from({ length: L.front }, (_, j) => cell(L.rows + 1, j + 1, { tall: true, style: { gridRow: `span ${span}` } }))}
                     </div>
                     <div className="grid gap-1" style={{ gridTemplateColumns: cols }}>
-                      {Array.from({ length: L.rows }, (_, k) => <span key={k} className="text-[10px] text-center text-brand-softSlate">Row {k + 1}</span>)}
-                      {L.front > 0 && <span className="text-[10px] text-center text-brand-softSlate">Front row</span>}
+                      {Array.from({ length: L.rows }, (_, k) => <span key={k} className="text-[10px] text-center text-brand-softSlate">Lane {k + 1}</span>)}
+                      {L.front > 0 && <span className="text-[10px] text-center text-brand-softSlate">Side</span>}
                     </div>
-                    <div className="flex justify-between text-[11px] text-brand-softSlate"><span>← Back of drawer</span><span>Handle →</span></div>
+                    <p className="text-[11px] text-center text-brand-softSlate">Front · handle</p>
                   </>
                 );
               }
