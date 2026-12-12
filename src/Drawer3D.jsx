@@ -8,13 +8,16 @@ import { slotKey, layerLayout } from "./drawers.js";
 
 const LANE_W = 1.07, BOX_D = 0.39, BOX_H = 0.3;
 const TEXT_TURN = Math.PI / 2;
+const K = 3; // box labels are drawn 3× larger than their layout size so the numbers stay sharp
+let ANISO = 1; // sharper labels seen at an angle (set from the device once three.js is loaded)
 
 // tall = a box standing with its long side front → back (rows across the drawer)
 function boxTop(THREE, code, hex, hi, tall = false, turn = false) {
   const c = document.createElement("canvas");
   const W = tall ? 96 : 256, Hh = tall ? 256 : 96;
-  c.width = W; c.height = Hh;
+  c.width = W * K; c.height = Hh * K;
   const x = c.getContext("2d");
+  x.scale(K, K);
   x.fillStyle = hi ? "#EF9F27" : "#A32D2D"; x.fillRect(0, 0, W, Hh);
   x.fillStyle = "#3a3a3a"; x.fillRect(tall ? 16 : 22, tall ? 22 : 16, tall ? 64 : 212, tall ? 212 : 64);
   x.fillStyle = hex ? "#" + hex : "#E9E4DA";
@@ -25,6 +28,7 @@ function boxTop(THREE, code, hex, hi, tall = false, turn = false) {
   x.font = `bold ${code.length > 4 ? 22 : 30}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
   x.save(); x.translate(mx, my + (tall ? 0 : 2)); if (turn) x.rotate(TEXT_TURN); x.fillText(code, 0, 0); x.restore();
   const t = new THREE.CanvasTexture(c);
+  t.anisotropy = ANISO;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -40,9 +44,11 @@ function frontLabel(THREE, name) {
   return t;
 }
 
-export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height = 300 }) {
+export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height = 340, label = "", onPick }) {
   const box = useRef(null);
   const api = useRef(null);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
   const [ready, setReady] = useState(false);
 
   // set up the scene once
@@ -54,7 +60,8 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       const scene = new THREE.Scene();
       const cam = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
       const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      ren.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      ren.setPixelRatio(Math.min(3, window.devicePixelRatio || 1));
+      ANISO = ren.capabilities.getMaxAnisotropy?.() || 1;
       el.appendChild(ren.domElement);
       ren.domElement.style.display = "block";
       scene.add(new THREE.AmbientLight(0xffffff, 1.9));
@@ -72,6 +79,16 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
         const s = api.current;
         if (s?.tray) { const dz = s.trayTarget - s.tray.position.z; if (Math.abs(dz) > 0.002) { s.tray.position.z += dz * 0.1; busy = true; } }
         for (const b of s?.boxes || []) { const dy = b.target - b.mesh.position.y; if (Math.abs(dy) > 0.002) { b.mesh.position.y += dy * 0.15; busy = true; } }
+        // the chosen color: an arrow bobbing above it and the box glowing on and off, until the search changes
+        if (s?.marks?.length) {
+          const t = performance.now() / 1000;
+          for (const m of s.marks) {
+            m.arrow.material.opacity = 0.55 + 0.4 * Math.sin(t * 5);
+            m.box.mesh.position.y = m.box.target + Math.sin(t * 4) * 0.06;
+            m.side.emissive.setRGB(0.55 + 0.35 * Math.sin(t * 5), 0.35 + 0.22 * Math.sin(t * 5), 0);
+          }
+          busy = true;
+        }
         root.rotation.y = view.ry; root.rotation.x = view.rx;
         ren.render(scene, cam);
         if (busy || moving > 0) { moving = Math.max(0, moving - 1); kick(); }
@@ -88,8 +105,8 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       const ro = new ResizeObserver(size);
       ro.observe(el);
 
-      let drag = null;
-      const down = (e) => { drag = { x: e.clientX, y: e.clientY }; el.setPointerCapture?.(e.pointerId); };
+      let drag = null, start = null;
+      const down = (e) => { drag = { x: e.clientX, y: e.clientY }; start = drag; el.setPointerCapture?.(e.pointerId); };
       const move = (e) => {
         if (!drag) return;
         view.ry = Math.max(view.base - 1.2, Math.min(view.base + 1.2, view.ry + (e.clientX - drag.x) * 0.01));
@@ -97,11 +114,23 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
         drag = { x: e.clientX, y: e.clientY };
         kick();
       };
-      const up = () => { drag = null; };
+      // a tap (not a drag) on a box picks that color
+      const ray = new THREE.Raycaster();
+      const up = (e) => {
+        const tap = start && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < 8;
+        drag = null; start = null;
+        const s = api.current;
+        if (!tap || !s || !pickRef.current) return;
+        const r = el.getBoundingClientRect();
+        ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+        const hit = ray.intersectObjects(s.boxes.filter((b) => !b.ghost).map((b) => b.mesh), false)[0];
+        const b = hit && s.boxes.find((x) => x.mesh === hit.object);
+        if (b) pickRef.current(b.slot);
+      };
       el.addEventListener("pointerdown", down);
       el.addEventListener("pointermove", move);
       el.addEventListener("pointerup", up);
-      el.addEventListener("pointercancel", up);
+      el.addEventListener("pointercancel", () => { drag = null; start = null; });
 
       api.current = { THREE, scene, root, cam, kick, view, size, boxes: [], tray: null, trayTarget: 0, parts: [] };
       size();
@@ -198,8 +227,10 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
     const s = api.current;
     if (!ready || !s || !s.tray || !drawer) return;
     const { THREE, tray } = s;
-    s.boxes.forEach((b) => { tray.remove(b.mesh); b.mesh.geometry.dispose(); [].concat(b.mesh.material).forEach((m) => { m.map?.dispose(); m.dispose(); }); });
-    s.boxes = [];
+    s.boxes.forEach((b) => { tray.remove(b.mesh); b.mesh.traverse((o) => { o.geometry?.dispose(); [].concat(o.material || []).forEach((m) => { m.map?.dispose(); m.dispose(); }); }); });
+    (s.marks || []).forEach((m) => { tray.remove(m.arrow); m.arrow.geometry.dispose(); m.arrow.material.dispose(); });
+    s.boxes = []; s.marks = [];
+    const focus = slots.some((x) => hits.has(slotKey(x))); // something is chosen: dim everything else
     const hitSpots = new Set(slots.filter((x) => hits.has(slotKey(x))).map((x) => `${x.lane}|${x.pos}`));
     const lowestHit = new Map(); // lane|pos -> deepest layer with a match (boxes above it get out of the way)
     slots.forEach((x) => { if (hits.has(slotKey(x))) lowestHit.set(`${x.lane}|${x.pos}`, Math.max(lowestHit.get(`${x.lane}|${x.pos}`) || 0, x.layer)); });
@@ -227,14 +258,25 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       const above = hitSpots.has(spot) && !hi && x.layer < (lowestHit.get(spot) || 0);
       const lifted = x.layer < layer; // looking at a lower layer: the layers above are lifted off, see-through
       const ghost = x.taken || above || lifted;
-      const side = new THREE.MeshLambertMaterial({ color: hi ? 0xba7517 : 0x9e2424, transparent: ghost, opacity: lifted ? 0.07 : ghost ? 0.18 : 1, depthWrite: !ghost });
-      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi, at[4], layerLayout(drawer, x.layer).type === "rows"), transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
+      const dim = focus && !hi && !ghost;
+      const side = new THREE.MeshLambertMaterial({ color: hi ? 0xffc23d : dim ? 0x6b4a4a : 0x9e2424, transparent: ghost, opacity: lifted ? 0.07 : ghost ? 0.18 : 1, depthWrite: !ghost });
+      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi, at[4], layerLayout(drawer, x.layer).type === "rows"), color: dim ? 0x707070 : 0xffffff, transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(at[2] - 0.05, BOX_H, at[3] - 0.03), [side, side, top, side, side, side]);
       const base = s.floorY + 0.03 + BOX_H / 2 + (drawer.layers - x.layer) * BOX_H;
       const lift = hi ? 0.45 + (x.layer - 1) * BOX_H : 0; // a match in a lower layer rises above the top layer
       mesh.position.set(at[0], base, at[1]);
       tray.add(mesh);
-      s.boxes.push({ mesh, target: base + (lifted ? 1.6 : hi ? (x.layer === layer ? 0.45 : lift) : 0) });
+      const entry = { mesh, slot: x, ghost, target: base + (lifted ? 1.6 : hi ? (x.layer === layer ? 0.45 : lift) : 0) };
+      s.boxes.push(entry);
+      if (hi) {
+        // white outline + a glowing gold halo on the floor around the box
+        mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xffffff })));
+        const arrow = new THREE.Mesh(new THREE.PlaneGeometry(at[2] + 0.3, at[3] + 0.3), new THREE.MeshBasicMaterial({ color: 0xffb300, transparent: true, opacity: 0.8, depthWrite: false }));
+        arrow.rotation.x = -Math.PI / 2;
+        arrow.position.set(at[0], s.floorY + 0.05 + (drawer.layers - x.layer) * BOX_H, at[1]);
+        tray.add(arrow);
+        s.marks.push({ arrow, box: entry, side });
+      }
     }
     s.kick();
   }, [ready, shape, hitKey, slotSig, hexOf, layer]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -248,7 +290,8 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
       <button onClick={reset} aria-label="Reset view" className="absolute top-2 right-2 w-9 h-9 rounded-full bg-white/90 border border-brand-borderLight flex items-center justify-center text-brand-softSlate">
         <RotateCcw size={16} />
       </button>
-      <p className="absolute bottom-2 left-3 text-[11px] text-brand-softSlate pointer-events-none">Drag to turn</p>
+      {label && <p className="absolute top-2 left-2 right-14 px-2.5 py-1.5 rounded-xl bg-amber-400 text-amber-950 text-sm font-black shadow pointer-events-none truncate">{label}</p>}
+      <p className="absolute bottom-2 left-3 text-[11px] text-brand-softSlate pointer-events-none">Drag to turn · tap a box to find it</p>
     </div>
   );
 }

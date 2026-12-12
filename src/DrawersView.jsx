@@ -346,7 +346,9 @@ export default function DrawersView({ colors, onMessage }) {
       {!drawer && <p className="text-sm text-brand-softSlate py-8 text-center">Add a drawer to start.</p>}
       {drawer && (
         <div className="grid md:grid-cols-2 gap-3 items-start">
-          <Drawer3D drawer={drawer} slots={mine} hits={hits} hexOf={hexOf} layer={layer} />
+          <Drawer3D drawer={drawer} slots={mine} hits={hits} hexOf={hexOf} layer={layer}
+            label={q && found.some((x) => x.drawer === drawer.name) ? `${typed ? `${typed.b} ${typed.c} · ${typed.n}` : "#" + q} · ${found.filter((x) => x.drawer === drawer.name).length} here` : ""}
+            onPick={(x) => setQuery(x.code)} />
           <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-2">
             <div className="flex items-center gap-2">
               <p className="flex-1 text-sm text-brand-softSlate"><b className="text-brand-charcoal">Drawer {drawer.name}{drawer.layers > 1 ? ` · ${layerName(drawer, layer)}` : ""}</b> · {mine.filter((x) => x.layer === layer).length}/{layerSize(drawer, layer)} boxes{mine.some((x) => x.layer === layer && x.taken) ? ` · ${mine.filter((x) => x.layer === layer && x.taken).length} taken out` : ""}</p>
@@ -368,6 +370,7 @@ export default function DrawersView({ colors, onMessage }) {
               </div>
             )}
             {(() => {
+              const focusHere = mine.some((x) => x.layer === layer && hits.has(slotKey(x)));
               const cell = (lane, pos, extra = {}) => {
                 const s = at(lane, pos);
                 const hi = s && hits.has(slotKey(s));
@@ -375,7 +378,7 @@ export default function DrawersView({ colors, onMessage }) {
                 const over = s && isOver(rowFor(drawer.brand, s.code));
                 return (
                   <button key={`${lane}-${pos}`} onClick={() => setEdit({ layer, lane, pos })} aria-label={`${spotText(drawer, { layer, lane, pos })}${s ? ", " + s.code : ", empty"}`} style={extra.style}
-                    className={`relative ${extra.tall ? "" : "h-9"} rounded-md text-xs font-bold flex items-center justify-center gap-1 border ${hi ? "bg-amber-300 border-amber-600 text-amber-950 ring-2 ring-amber-500" : s?.taken ? "border-dashed border-rose-300 bg-rose-50/50 text-rose-400 line-through" : s ? "bg-rose-50 border-rose-200 text-rose-900" : "border-dashed border-brand-borderLight text-slate-300"}`}>
+                    className={`relative ${extra.tall ? "" : "h-9"} ${focusHere && !hi ? "opacity-35" : ""} rounded-md text-xs font-bold flex items-center justify-center gap-1 border ${hi ? "bg-amber-300 border-amber-600 text-amber-950 ring-4 ring-amber-500 scale-110 z-10 shadow-lg shadow-amber-500/50" : s?.taken ? "border-dashed border-rose-300 bg-rose-50/50 text-rose-400 line-through" : s ? "bg-rose-50 border-rose-200 text-rose-900" : "border-dashed border-brand-borderLight text-slate-300"}`}>
                     {s && hex && !s.taken && <span className="w-2.5 h-2.5 rounded-full border border-black/10 shrink-0" style={{ background: "#" + hex }} />}
                     {s ? s.code : "+"}
                     {s && s.kind && s.kind !== "both" && <span className="text-[9px] font-black px-0.5 rounded bg-sky-600 text-white">{s.kind === "gel" ? "G" : "R"}</span>}
