@@ -20,7 +20,7 @@ async function load() {
   try {
     const sb = await getClient();
     const [d, s] = await Promise.all([
-      sb.from("polish_drawers").select("name,brand,lanes,depth,layers,sort").order("sort"),
+      sb.from("polish_drawers").select("name,brand,lanes,depth,layers,sort,layer_cfg").order("sort"),
       sb.from("polish_slots").select("drawer,layer,lane,pos,code,taken,kind").range(0, 4999),
     ]);
     if (d.error) throw d.error;
@@ -104,16 +104,16 @@ export async function saveSlot(drawer, layer, lane, pos, code, taken, kind) {
 }
 
 // old = current name (null for a new drawer)
-export async function saveDrawer(old, { name, brand, lanes, depth, layers }) {
+export async function saveDrawer(old, { name, brand, lanes, depth, layers, layer_cfg }) {
   const n = String(name || "").trim().toUpperCase();
   if (!n) throw new Error("Name is required");
   if (!hasCloud) {
-    const d = { name: n, brand, lanes, depth, layers, sort: old ? 0 : state.drawers.length + 1 };
+    const d = { name: n, brand, lanes, depth, layers, layer_cfg: layer_cfg || {}, sort: old ? 0 : state.drawers.length + 1 };
     state = { ...state, drawers: old ? state.drawers.map((x) => (x.name === old ? { ...x, ...d, sort: x.sort } : x)) : [...state.drawers, d] };
     emit();
     return;
   }
-  await call("save_drawer", { p_old: old, p_name: n, p_brand: brand, p_lanes: lanes, p_depth: depth, p_layers: layers });
+  await call("save_drawer", { p_old: old, p_name: n, p_brand: brand, p_lanes: lanes, p_depth: depth, p_layers: layers, p_layer_cfg: layer_cfg || {} });
   await load();
 }
 
@@ -127,3 +127,36 @@ export async function deleteDrawer(name) {
 export const KINDS = [["both", "Gel + Regular"], ["gel", "Gel only"], ["reg", "Regular only"]];
 export const hasGel = (s) => (s.kind || "both") !== "reg";
 export const hasReg = (s) => (s.kind || "both") !== "gel";
+
+// ---------- layout of one layer ----------
+// "lanes": boxes lie left → right in lanes running front → back (lane 1 = left, pos 1 = by the handle).
+// "rows": boxes stand in rows across the drawer (lane = row, 1 = back; pos 1 = right end), plus an optional
+//         front row of boxes lying sideways by the handle (lane = rows + 1).
+export function layerLayout(d, layer) {
+  const c = d?.layer_cfg?.[String(layer)];
+  if (c && c.rows) return { type: "rows", rows: c.rows, per: c.per || 10, front: c.front || 0 };
+  return { type: "lanes", lanes: d?.lanes || 5, depth: d?.depth || 10 };
+}
+export function layerSize(d, layer) {
+  const L = layerLayout(d, layer);
+  return L.type === "rows" ? L.rows * L.per + L.front : L.lanes * L.depth;
+}
+// every spot of a layer, in fill order
+export function layerSpots(d, layer) {
+  const L = layerLayout(d, layer), o = [];
+  if (L.type === "rows") {
+    for (let lane = 1; lane <= L.rows; lane++) for (let pos = 1; pos <= L.per; pos++) o.push({ layer, lane, pos });
+    for (let pos = 1; pos <= L.front; pos++) o.push({ layer, lane: L.rows + 1, pos });
+  } else {
+    for (let lane = 1; lane <= L.lanes; lane++) for (let pos = 1; pos <= L.depth; pos++) o.push({ layer, lane, pos });
+  }
+  return o;
+}
+export function spotText(d, s) {
+  const L = layerLayout(d, s.layer);
+  const ly = d && d.layers > 1 ? ` · ${s.layer === 1 ? "top" : s.layer === d.layers ? "bottom" : "layer " + s.layer} layer` : "";
+  if (L.type === "rows") {
+    return s.lane > L.rows ? `front row by the handle · box ${s.pos} from right${ly}` : `row ${s.lane} from back · box ${s.pos} from right${ly}`;
+  }
+  return `lane ${s.lane} · box ${s.pos} from front${ly}`;
+}

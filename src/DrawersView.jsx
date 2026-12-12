@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, Plus, Settings2, ListOrdered, PackageOpen, Undo2, Trash2, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
-import { useDrawers, findCode, saveSlot, saveDrawer, deleteDrawer, slotKey, normCode, KINDS } from "./drawers.js";
+import { useDrawers, findCode, saveSlot, saveDrawer, deleteDrawer, slotKey, normCode, KINDS, layerLayout, layerSize, layerSpots, spotText } from "./drawers.js";
 import { checkDrawers, checkCode, stockText, placedText, verdict, TONE, isOver } from "./drawerCheck.js";
 import Drawer3D from "./Drawer3D.jsx";
 import Swatch from "./Swatch.jsx";
@@ -9,8 +9,7 @@ import Swatch from "./Swatch.jsx";
 // with that box raised. Below, a top-down map of the drawer: tap a spot to set its number, mark it taken out,
 // or fill a whole drawer in order (type a number, Enter, next spot).
 
-const posText = (d, s) =>
-  `lane ${s.lane} · box ${s.pos} from front${d && d.layers > 1 ? ` · ${s.layer === 1 ? "top" : s.layer === 2 && d.layers === 2 ? "bottom" : "layer " + s.layer} layer` : ""}`;
+const posText = (d, s) => spotText(d, s);
 
 function Sheet({ onClose, children }) {
   useEffect(() => {
@@ -60,7 +59,8 @@ const Num = ({ label, value, onChange, max }) => (
 );
 
 function DrawerSettings({ drawer, onClose, onMessage, onSaved }) {
-  const [f, setF] = useState(drawer || { name: "", brand: "DND", lanes: 5, depth: 10, layers: 1 });
+  const [f, setF] = useState(drawer ? { ...drawer, layer_cfg: drawer.layer_cfg || {} } : { name: "", brand: "DND", lanes: 5, depth: 10, layers: 1, layer_cfg: {} });
+  const setCfg = (l, v) => setF((x) => { const c = { ...(x.layer_cfg || {}) }; if (v) c[l] = v; else delete c[l]; return { ...x, layer_cfg: c }; });
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   async function go() {
@@ -90,7 +90,29 @@ function DrawerSettings({ drawer, onClose, onMessage, onSaved }) {
         <Num label="Boxes per lane" value={f.depth} onChange={set("depth")} max={30} />
         <Num label="Layers" value={f.layers} onChange={set("layers")} max={3} />
       </div>
-      <p className="text-xs text-brand-softSlate">{f.lanes} × {f.depth} = {f.lanes * f.depth} boxes{f.layers > 1 ? ` in each layer (${f.layers} layers)` : ""}. Making a drawer smaller clears the spots that no longer fit.</p>
+      {Array.from({ length: f.layers }, (_, k) => String(k + 1)).map((l) => {
+        const c = f.layer_cfg?.[l];
+        return (
+          <div key={l} className="rounded-xl border border-brand-borderLight p-2 space-y-2">
+            <p className="text-xs font-bold text-brand-charcoal">{f.layers > 1 ? layerName(f, +l) : "Layout"}</p>
+            <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
+              <button type="button" onClick={() => setCfg(l, null)} className={`flex-1 h-9 rounded-lg text-xs font-bold ${!c ? "bg-white shadow-sm text-brand-charcoal" : "text-brand-softSlate"}`}>Lanes front → back</button>
+              <button type="button" onClick={() => setCfg(l, c || { rows: 5, per: 10, front: 5 })} className={`flex-1 h-9 rounded-lg text-xs font-bold ${c ? "bg-white shadow-sm text-brand-charcoal" : "text-brand-softSlate"}`}>Rows across</button>
+            </div>
+            {c ? (
+              <div className="flex gap-2">
+                <Num label="Rows" value={c.rows} onChange={(v) => setCfg(l, { ...c, rows: v })} max={20} />
+                <Num label="Boxes per row" value={c.per} onChange={(v) => setCfg(l, { ...c, per: v })} max={30} />
+                <label className="flex-1 text-xs font-bold text-brand-softSlate">Front row (sideways)
+                  <input type="number" inputMode="numeric" min={0} max={20} value={c.front} onChange={(e) => setCfg(l, { ...c, front: Math.max(0, Math.min(20, parseInt(e.target.value, 10) || 0)) })}
+                    className="mt-1 w-full h-11 rounded-xl border border-brand-borderLight px-3 text-base text-brand-charcoal" />
+                </label>
+              </div>
+            ) : <p className="text-xs text-brand-softSlate">{f.lanes} lanes × {f.depth} boxes = {f.lanes * f.depth} boxes</p>}
+          </div>
+        );
+      })}
+      <p className="text-xs text-brand-softSlate">Lanes and boxes per lane above are used by layers set to "Lanes front → back". Making a drawer smaller clears the spots that no longer fit.</p>
       <div className="flex gap-2">
         {drawer && <button onClick={del} className="h-12 px-4 rounded-2xl border border-rose-200 text-rose-700 font-bold flex items-center gap-1.5"><Trash2 size={18} /> Delete</button>}
         <button onClick={go} disabled={busy} className="flex-1 h-12 rounded-2xl bg-brand-charcoal text-white font-bold disabled:opacity-50">Save</button>
@@ -104,12 +126,13 @@ function FillMode({ drawer, layer, start, slots, nameOf, preview, onClose, onMes
   // top layer first (lane 1 front → back, lane 2…), then the layer below
   const order = useMemo(() => {
     const o = [];
-    for (let ly = 1; ly <= drawer.layers; ly++) for (let lane = 1; lane <= drawer.lanes; lane++) for (let pos = 1; pos <= drawer.depth; pos++) o.push({ layer: ly, lane, pos });
+    for (let ly = 1; ly <= drawer.layers; ly++) o.push(...layerSpots(drawer, ly));
     return o;
-  }, [drawer.lanes, drawer.depth, drawer.layers]);
+  }, [drawer]);
   const [i, setI] = useState(Math.max(0, order.findIndex((p) => p.layer === layer && p.lane === start.lane && p.pos === start.pos)));
   const spot = order[i];
-  const per = drawer.lanes * drawer.depth; // each layer is counted on its own, like its own drawer
+  const per = layerSize(drawer, spot.layer); // each layer is counted on its own, like its own drawer
+  const inLayer = order.filter((p) => p.layer === spot.layer).findIndex((p) => p.lane === spot.lane && p.pos === spot.pos);
   useEffect(() => { onLayer?.(spot.layer); }, [spot.layer]); // eslint-disable-line react-hooks/exhaustive-deps
   const cur = slots.find((s) => s.layer === spot.layer && s.lane === spot.lane && s.pos === spot.pos);
   const [text, setText] = useState(cur?.code || "");
@@ -121,18 +144,18 @@ function FillMode({ drawer, layer, start, slots, nameOf, preview, onClose, onMes
     const c = normCode(text);
     if (c !== (cur?.code || "") || (c && kind !== (cur?.kind || "both"))) saveSlot(drawer.name, spot.layer, spot.lane, spot.pos, c, undefined, kind).catch((e) => onMessage?.(e.message));
     if (i + 1 >= order.length) { onMessage?.(`Drawer ${drawer.name} filled.`); onClose(); }
-    else { if ((i + 1) % per === 0) onMessage?.(`${layerName(drawer, spot.layer)} done. Now ${layerName(drawer, spot.layer + 1).toLowerCase()}.`); step(1); }
+    else { if (order[i + 1].layer !== spot.layer) onMessage?.(`${layerName(drawer, spot.layer)} done. Now ${layerName(drawer, spot.layer + 1).toLowerCase()}.`); step(1); }
   }
   const name = nameOf(text);
   return (
     <Sheet onClose={onClose}>
       <div className="flex items-center justify-between">
-        <p className="text-sm font-bold text-brand-softSlate">Fill {drawer.name}{drawer.layers > 1 ? ` · ${layerName(drawer, spot.layer)}` : ""} · {(i % per) + 1} of {per}</p>
+        <p className="text-sm font-bold text-brand-softSlate">Fill {drawer.name}{drawer.layers > 1 ? ` · ${layerName(drawer, spot.layer)}` : ""} · {inLayer + 1} of {per}</p>
         <button onClick={onClose} aria-label="Close" className="w-9 h-9 rounded-full bg-brand-warmIvory flex items-center justify-center"><X size={18} /></button>
       </div>
-      <div className="h-1.5 rounded-full bg-brand-warmIvory overflow-hidden"><div className="h-full bg-brand-charcoal" style={{ width: `${(((i % per) + 1) / per) * 100}%` }} /></div>
-      <p className="text-2xl font-black text-brand-charcoal">{drawer.layers > 1 && <span className={`mr-2 align-middle text-sm px-2 py-1 rounded-lg ${spot.layer === 1 ? "bg-sky-100 text-sky-800" : "bg-violet-100 text-violet-800"}`}>{spot.layer === 1 ? "Top layer" : spot.layer === drawer.layers ? "Bottom layer" : "Layer " + spot.layer}</span>}Lane {spot.lane} · box {spot.pos}</p>
-      <p className="text-xs text-brand-softSlate -mt-3">Box 1 is the one by the handle. Leave empty for an empty spot.</p>
+      <div className="h-1.5 rounded-full bg-brand-warmIvory overflow-hidden"><div className="h-full bg-brand-charcoal" style={{ width: `${((inLayer + 1) / per) * 100}%` }} /></div>
+      <p className="text-2xl font-black text-brand-charcoal">{drawer.layers > 1 && <span className={`mr-2 align-middle text-sm px-2 py-1 rounded-lg ${spot.layer === 1 ? "bg-sky-100 text-sky-800" : "bg-violet-100 text-violet-800"}`}>{spot.layer === 1 ? "Top layer" : spot.layer === drawer.layers ? "Bottom layer" : "Layer " + spot.layer}</span>}{layerLayout(drawer, spot.layer).type === "rows" ? (spot.lane > layerLayout(drawer, spot.layer).rows ? `Front row · box ${spot.pos}` : `Row ${spot.lane} · box ${spot.pos}`) : `Lane ${spot.lane} · box ${spot.pos}`}</p>
+      <p className="text-xs text-brand-softSlate -mt-3">{layerLayout(drawer, spot.layer).type === "rows" ? "Row 1 is at the back; box 1 is at the right end." : "Box 1 is the one by the handle."} Leave empty for an empty spot.</p>
       <input
         ref={input}
         value={text}
@@ -326,7 +349,7 @@ export default function DrawersView({ colors, onMessage }) {
           <Drawer3D drawer={drawer} slots={mine} hits={hits} hexOf={hexOf} layer={layer} />
           <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-2">
             <div className="flex items-center gap-2">
-              <p className="flex-1 text-sm text-brand-softSlate"><b className="text-brand-charcoal">Drawer {drawer.name}{drawer.layers > 1 ? ` · ${layerName(drawer, layer)}` : ""}</b> · {mine.filter((x) => x.layer === layer).length}/{drawer.lanes * drawer.depth} boxes{mine.some((x) => x.layer === layer && x.taken) ? ` · ${mine.filter((x) => x.layer === layer && x.taken).length} taken out` : ""}</p>
+              <p className="flex-1 text-sm text-brand-softSlate"><b className="text-brand-charcoal">Drawer {drawer.name}{drawer.layers > 1 ? ` · ${layerName(drawer, layer)}` : ""}</b> · {mine.filter((x) => x.layer === layer).length}/{layerSize(drawer, layer)} boxes{mine.some((x) => x.layer === layer && x.taken) ? ` · ${mine.filter((x) => x.layer === layer && x.taken).length} taken out` : ""}</p>
               <button onClick={() => setFill({ lane: 1, pos: 1 })} aria-label="Fill in order" className="h-9 px-3 rounded-lg border border-brand-borderLight text-sm font-bold flex items-center gap-1"><ListOrdered size={16} /> Fill</button>
               <button onClick={() => setSettings(drawer)} aria-label="Drawer settings" className="w-9 h-9 rounded-lg border border-brand-borderLight flex items-center justify-center"><Settings2 size={16} /></button>
             </div>
@@ -337,37 +360,62 @@ export default function DrawersView({ colors, onMessage }) {
                   return (
                     <button key={l} onClick={() => setLayer(l)} className={`flex-1 h-11 rounded-lg text-sm font-bold flex items-center justify-center gap-1.5 ${layer === l ? (l === 1 ? "bg-sky-600 text-white shadow-sm" : "bg-violet-600 text-white shadow-sm") : "text-brand-softSlate"}`}>
                       {l === 1 ? "Top layer" : l === drawer.layers ? "Bottom layer" : `Layer ${l}`}
-                      <span className="text-xs font-normal">{mine.filter((x) => x.layer === l).length}/{drawer.lanes * drawer.depth}</span>
+                      <span className="text-xs font-normal">{mine.filter((x) => x.layer === l).length}/{layerSize(drawer, l)}</span>
                       {n > 0 && <span className="min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-[11px] font-black flex items-center justify-center">{n}</span>}
                     </button>
                   );
                 })}
               </div>
             )}
-            <p className="text-[11px] text-center text-brand-softSlate">Back of drawer</p>
-            <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${drawer.lanes}, minmax(0, 1fr))` }}>
-              {Array.from({ length: drawer.depth }, (_, r) => drawer.depth - r).flatMap((pos) =>
-                Array.from({ length: drawer.lanes }, (_, k) => k + 1).map((lane) => {
-                  const s = at(lane, pos);
-                  const hi = s && hits.has(slotKey(s));
-                  const hex = s ? hexOf(s.code) : "";
-                  const over = s && isOver(rowFor(drawer.brand, s.code));
-                  return (
-                    <button key={`${lane}-${pos}`} onClick={() => setEdit({ layer, lane, pos })} aria-label={`Lane ${lane}, box ${pos}${s ? ", " + s.code : ", empty"}`}
-                      className={`relative h-9 rounded-md text-xs font-bold flex items-center justify-center gap-1 border ${hi ? "bg-amber-300 border-amber-600 text-amber-950 ring-2 ring-amber-500" : s?.taken ? "border-dashed border-rose-300 bg-rose-50/50 text-rose-400 line-through" : s ? "bg-rose-50 border-rose-200 text-rose-900" : "border-dashed border-brand-borderLight text-slate-300"}`}>
-                      {s && hex && !s.taken && <span className="w-2.5 h-2.5 rounded-full border border-black/10 shrink-0" style={{ background: "#" + hex }} />}
-                      {s ? s.code : "+"}
-                      {s && s.kind && s.kind !== "both" && <span className="text-[9px] font-black px-0.5 rounded bg-sky-600 text-white">{s.kind === "gel" ? "G" : "R"}</span>}
-                      {over && <span title={verdict(rowFor(drawer.brand, s.code))} className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white">!</span>}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-            <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${drawer.lanes}, minmax(0, 1fr))` }}>
-              {Array.from({ length: drawer.lanes }, (_, k) => <span key={k} className="text-[10px] text-center text-brand-softSlate">Lane {k + 1}</span>)}
-            </div>
-            <p className="text-[11px] text-center text-brand-softSlate">Front · handle</p>
+            {(() => {
+              const cell = (lane, pos, extra = {}) => {
+                const s = at(lane, pos);
+                const hi = s && hits.has(slotKey(s));
+                const hex = s ? hexOf(s.code) : "";
+                const over = s && isOver(rowFor(drawer.brand, s.code));
+                return (
+                  <button key={`${lane}-${pos}`} onClick={() => setEdit({ layer, lane, pos })} aria-label={`${spotText(drawer, { layer, lane, pos })}${s ? ", " + s.code : ", empty"}`} style={extra.style}
+                    className={`relative ${extra.tall ? "" : "h-9"} rounded-md text-xs font-bold flex items-center justify-center gap-1 border ${hi ? "bg-amber-300 border-amber-600 text-amber-950 ring-2 ring-amber-500" : s?.taken ? "border-dashed border-rose-300 bg-rose-50/50 text-rose-400 line-through" : s ? "bg-rose-50 border-rose-200 text-rose-900" : "border-dashed border-brand-borderLight text-slate-300"}`}>
+                    {s && hex && !s.taken && <span className="w-2.5 h-2.5 rounded-full border border-black/10 shrink-0" style={{ background: "#" + hex }} />}
+                    {s ? s.code : "+"}
+                    {s && s.kind && s.kind !== "both" && <span className="text-[9px] font-black px-0.5 rounded bg-sky-600 text-white">{s.kind === "gel" ? "G" : "R"}</span>}
+                    {over && <span title={verdict(rowFor(drawer.brand, s.code))} className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white">!</span>}
+                  </button>
+                );
+              };
+              const L = layerLayout(drawer, layer);
+              if (L.type === "rows") {
+                // turned 90° to the left: each column is one row of the drawer (back on the left, handle on the right),
+                // read top → bottom from the row's right end; the last column is the front row lying sideways
+                const cols = `repeat(${L.rows}, minmax(0, 1fr))${L.front ? " minmax(0, 1.15fr)" : ""}`;
+                const span = L.front ? Math.max(1, Math.floor(L.per / L.front)) : 1;
+                return (
+                  <>
+                    <div className="grid gap-1" style={{ gridTemplateColumns: cols, gridTemplateRows: `repeat(${L.per}, 2.25rem)`, gridAutoFlow: "column" }}>
+                      {Array.from({ length: L.rows }, (_, k) => k + 1).flatMap((lane) => Array.from({ length: L.per }, (_, j) => cell(lane, j + 1)))}
+                      {Array.from({ length: L.front }, (_, j) => cell(L.rows + 1, j + 1, { tall: true, style: { gridRow: `span ${span}` } }))}
+                    </div>
+                    <div className="grid gap-1" style={{ gridTemplateColumns: cols }}>
+                      {Array.from({ length: L.rows }, (_, k) => <span key={k} className="text-[10px] text-center text-brand-softSlate">Row {k + 1}</span>)}
+                      {L.front > 0 && <span className="text-[10px] text-center text-brand-softSlate">Front row</span>}
+                    </div>
+                    <div className="flex justify-between text-[11px] text-brand-softSlate"><span>← Back of drawer</span><span>Handle →</span></div>
+                  </>
+                );
+              }
+              return (
+                <>
+                  <p className="text-[11px] text-center text-brand-softSlate">Back of drawer</p>
+                  <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${L.lanes}, minmax(0, 1fr))` }}>
+                    {Array.from({ length: L.depth }, (_, r) => L.depth - r).flatMap((pos) => Array.from({ length: L.lanes }, (_, k) => cell(k + 1, pos)))}
+                  </div>
+                  <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${L.lanes}, minmax(0, 1fr))` }}>
+                    {Array.from({ length: L.lanes }, (_, k) => <span key={k} className="text-[10px] text-center text-brand-softSlate">Lane {k + 1}</span>)}
+                  </div>
+                  <p className="text-[11px] text-center text-brand-softSlate">Front · handle</p>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}

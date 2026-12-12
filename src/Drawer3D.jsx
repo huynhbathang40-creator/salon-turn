@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, RotateCcw } from "lucide-react";
-import { slotKey } from "./drawers.js";
+import { slotKey, layerLayout } from "./drawers.js";
 
 // 3D picture of one drawer pulled out of a white cabinet, with a red box for every filled spot.
 // Boxes that match the search rise up and turn gold; boxes taken out show as see-through ghosts.
@@ -8,18 +8,21 @@ import { slotKey } from "./drawers.js";
 
 const LANE_W = 1.07, BOX_D = 0.39, BOX_H = 0.3;
 
-function boxTop(THREE, code, hex, hi) {
+// tall = a box standing with its long side front → back (rows across the drawer)
+function boxTop(THREE, code, hex, hi, tall = false) {
   const c = document.createElement("canvas");
-  c.width = 256; c.height = 96;
+  const W = tall ? 96 : 256, Hh = tall ? 256 : 96;
+  c.width = W; c.height = Hh;
   const x = c.getContext("2d");
-  x.fillStyle = hi ? "#EF9F27" : "#A32D2D"; x.fillRect(0, 0, 256, 96);
-  x.fillStyle = "#3a3a3a"; x.fillRect(22, 16, 212, 64);
+  x.fillStyle = hi ? "#EF9F27" : "#A32D2D"; x.fillRect(0, 0, W, Hh);
+  x.fillStyle = "#3a3a3a"; x.fillRect(tall ? 16 : 22, tall ? 22 : 16, tall ? 64 : 212, tall ? 212 : 64);
   x.fillStyle = hex ? "#" + hex : "#E9E4DA";
-  [62, 194].forEach((cx) => { x.beginPath(); x.arc(cx, 48, 24, 0, 7); x.fill(); });
-  x.fillStyle = "#fff"; x.beginPath(); x.arc(128, 48, 38, 0, 7); x.fill();
+  (tall ? [[48, 62], [48, 194]] : [[62, 48], [194, 48]]).forEach(([cx, cy]) => { x.beginPath(); x.arc(cx, cy, 24, 0, 7); x.fill(); });
+  const mx = W / 2, my = Hh / 2;
+  x.fillStyle = "#fff"; x.beginPath(); x.arc(mx, my, 38, 0, 7); x.fill();
   x.fillStyle = hi ? "#412402" : "#111";
   x.font = `bold ${code.length > 4 ? 22 : 30}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle";
-  x.fillText(code, 128, 50);
+  x.fillText(code, mx, my + 2);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -119,7 +122,7 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
   }, [height]);
 
   // cabinet + drawer (rebuilt when the drawer or its size changes)
-  const shape = drawer ? `${drawer.name}|${drawer.lanes}|${drawer.depth}|${drawer.layers}` : "";
+  const shape = drawer ? `${drawer.name}|${drawer.lanes}|${drawer.depth}|${drawer.layers}|${JSON.stringify(drawer.layer_cfg || {})}` : "";
   useEffect(() => {
     const s = api.current;
     if (!ready || !s || !drawer) return;
@@ -146,11 +149,13 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
     upper.position.set(0, Hh / 2 + 0.85, 0.08);
 
     const tray = add(new THREE.Group());
+    // the front sits a little low so the row of boxes right behind it stays visible from above
     const front = new THREE.Mesh(new THREE.BoxGeometry(W + 0.3, Hh, 0.16), white);
+    front.position.y = -0.3;
     tray.add(front);
-    handle(tray, -0.05);
+    handle(tray, -0.35);
     const lab = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.4), new THREE.MeshBasicMaterial({ map: frontLabel(THREE, drawer.name) }));
-    lab.position.set(-W / 2 + 0.5, -Hh / 2 + 0.3, 0.085);
+    lab.position.set(-W / 2 + 0.5, -Hh / 2, 0.085);
     tray.add(lab);
     const floorY = -Hh / 2 + 0.08;
     const floor = new THREE.Mesh(new THREE.BoxGeometry(W, 0.06, D), inner);
@@ -183,19 +188,34 @@ export default function Drawer3D({ drawer, slots, hits, hexOf, layer = 1, height
     const hitSpots = new Set(slots.filter((x) => hits.has(slotKey(x))).map((x) => `${x.lane}|${x.pos}`));
     const lowestHit = new Map(); // lane|pos -> deepest layer with a match (boxes above it get out of the way)
     slots.forEach((x) => { if (hits.has(slotKey(x))) lowestHit.set(`${x.lane}|${x.pos}`, Math.max(lowestHit.get(`${x.lane}|${x.pos}`) || 0, x.layer)); });
+    const inW = s.W - 0.2, inD = s.D - 0.2;
+    // where a spot sits on the drawer floor: [x, z, width, depth, standing]
+    const place = (x) => {
+      const L = layerLayout(drawer, x.layer);
+      if (L.type === "rows") {
+        const fd = L.front ? BOX_D : 0, rd = (inD - fd) / L.rows;
+        if (x.lane > L.rows) { if (x.pos > L.front) return null; const fw = inW / L.front; return [inW / 2 - (x.pos - 0.5) * fw, -0.2 - fd / 2, fw, BOX_D, false]; }
+        if (x.pos > L.per) return null;
+        const bw = inW / L.per;
+        return [inW / 2 - (x.pos - 0.5) * bw, -(0.2 + fd + (L.rows - x.lane + 0.5) * rd), bw, rd, true];
+      }
+      if (x.lane > L.lanes || x.pos > L.depth) return null;
+      return [(x.lane - (L.lanes + 1) / 2) * LANE_W, -0.3 - (x.pos - 1) * BOX_D, LANE_W, BOX_D, false];
+    };
     for (const x of slots) {
-      if (x.lane > drawer.lanes || x.pos > drawer.depth || x.layer > drawer.layers) continue;
+      const at = x.layer <= drawer.layers ? place(x) : null;
+      if (!at) continue;
       const hi = hits.has(slotKey(x));
       const spot = `${x.lane}|${x.pos}`;
       const above = hitSpots.has(spot) && !hi && x.layer < (lowestHit.get(spot) || 0);
       const lifted = x.layer < layer; // looking at a lower layer: the layers above are lifted off, see-through
       const ghost = x.taken || above || lifted;
       const side = new THREE.MeshLambertMaterial({ color: hi ? 0xba7517 : 0x9e2424, transparent: ghost, opacity: lifted ? 0.07 : ghost ? 0.18 : 1, depthWrite: !ghost });
-      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi), transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(LANE_W - 0.07, BOX_H, BOX_D - 0.03), [side, side, top, side, side, side]);
+      const top = new THREE.MeshBasicMaterial({ map: boxTop(THREE, x.code, hexOf(x.code), hi, at[4]), transparent: ghost, opacity: lifted ? 0.1 : ghost ? 0.25 : 1, depthWrite: !ghost });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(at[2] - 0.05, BOX_H, at[3] - 0.03), [side, side, top, side, side, side]);
       const base = s.floorY + 0.03 + BOX_H / 2 + (drawer.layers - x.layer) * BOX_H;
       const lift = hi ? 0.45 + (x.layer - 1) * BOX_H : 0; // a match in a lower layer rises above the top layer
-      mesh.position.set((x.lane - (drawer.lanes + 1) / 2) * LANE_W, base, -0.3 - (x.pos - 1) * BOX_D);
+      mesh.position.set(at[0], base, at[1]);
       tray.add(mesh);
       s.boxes.push({ mesh, target: base + (lifted ? 1.6 : hi ? (x.layer === layer ? 0.45 : lift) : 0) });
     }
