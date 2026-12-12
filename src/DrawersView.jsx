@@ -210,37 +210,73 @@ const GROUPS = [
   ["notplaced", "Not in a drawer yet", "bg-white border-brand-borderLight text-brand-charcoal", ["notplaced"]],
   ["uncounted", "Stock not counted", "bg-white border-brand-borderLight text-brand-softSlate", ["uncounted"]],
 ];
-function StockCheck({ rows, onPick }) {
-  const [open, setOpen] = useState(null);
+// how far a color is off from Stock, in boxes: +2 = two boxes too many, -1 = one box missing
+const offBy = (r) => {
+  if (!r || r.dg == null) return 0;
+  const a = Math.abs(r.dg) >= Math.abs(r.dr) ? r.dg : r.dr;
+  return a;
+};
+
+function StockCheck({ rows, slots, drawers, onPick }) {
+  const firstOpen = rows.some((r) => ["short", "extra", "mixed"].includes(r.status)) ? "off" : null;
+  const [open, setOpen] = useState(firstOpen);
   const [limit, setLimit] = useState(40);
   const groups = GROUPS.map(([k, l, cls, sts]) => [k, l, cls, rows.filter((r) => sts.includes(r.status))]).filter(([k, , , list]) => list.length || k === "ok" || k === "off");
   const list = (groups.find(([k]) => k === open) || [])[3] || [];
   const order = { mixed: 0, extra: 1, short: 2 };
   const shown = [...list].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.code.localeCompare(b.code, undefined, { numeric: true })).slice(0, limit);
+  const brandOf = new Map(drawers.map((d) => [d.name, d.brand.toLowerCase()]));
+  // "3B top ×5", "2B bottom ×2" for one color
+  const where = (r) => {
+    const m = new Map();
+    for (const x of slots) {
+      if (normCode(x.code) !== r.code || (r.color && brandOf.get(x.drawer) !== r.color.b.toLowerCase())) continue;
+      const d = drawers.find((y) => y.name === x.drawer);
+      const k = `${x.drawer} ${d && d.layers > 1 ? (x.layer === 1 ? "top" : "bottom") : ""}`.trim();
+      m.set(k, (m.get(k) || 0) + 1);
+    }
+    return [...m].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k));
+  };
+  const n = (v) => (v == null ? "?" : v);
   return (
-    <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-2">
-      <p className="text-sm font-bold text-brand-charcoal">Drawers vs Stock <span className="font-normal text-brand-softSlate">· 1 box = 1 gel + 1 regular</span></p>
+    <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-3">
+      <p className="text-base font-bold text-brand-charcoal">Drawers vs Stock <span className="text-sm font-normal text-brand-softSlate">· 1 box = 1 gel + 1 regular</span></p>
       <div className="flex flex-wrap gap-2">
         {groups.map(([k, l, cls, g]) => (
           <button key={k} onClick={() => { setOpen(open === k ? null : k); setLimit(40); }}
-            className={`h-10 px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 ${cls} ${open === k ? "ring-2 ring-brand-charcoal/30" : ""}`}>
-            <span className="text-base font-black">{g.length}</span> {l}
+            className={`h-11 px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 ${cls} ${open === k ? "ring-2 ring-brand-charcoal/40" : ""}`}>
+            <span className="text-lg font-black">{g.length}</span> {l}
           </button>
         ))}
       </div>
       {open && (
-        <div className="divide-y divide-brand-borderLight">
+        <div className="space-y-2">
           {shown.length === 0 && <p className="text-sm text-brand-softSlate py-2">Nothing here.</p>}
-          {shown.map((r) => (
-            <button key={r.key} onClick={() => onPick(r.code)} className="w-full text-left py-2 flex items-center gap-3">
-              <Swatch hex={r.color?.h} size={28} finish={r.color?.g} />
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm font-bold text-brand-charcoal truncate">{r.color ? `${r.color.b} ${r.color.c} · ${r.color.n}` : `#${r.code}`}</span>
-                <span className="block text-xs text-brand-softSlate">{stockText(r)} · {placedText(r)}</span>
-              </span>
-              <span className={`text-xs font-bold text-right shrink-0 max-w-[40%] ${TONE[r.status]}`}>{verdict(r)}</span>
-            </button>
-          ))}
+          {shown.map((r) => {
+            const off = offBy(r);
+            const pill = r.status === "ok" ? ["Matches", "bg-emerald-100 text-emerald-800"]
+              : r.status === "nostock" ? ["Not in Stock", "bg-rose-100 text-rose-800"]
+              : r.status === "uncounted" ? ["Not counted", "bg-slate-100 text-slate-700"]
+              : r.status === "notplaced" ? ["Not in a drawer", "bg-slate-100 text-slate-700"]
+              : off > 0 ? [`${off} too many`, "bg-rose-100 text-rose-800"] : [`${-off} missing`, "bg-amber-100 text-amber-900"];
+            const loc = where(r);
+            return (
+              <button key={r.key} onClick={() => onPick(r.code)} className="w-full text-left rounded-xl border border-brand-borderLight p-3 flex gap-3 items-start active:bg-brand-warmIvory">
+                <Swatch hex={r.color?.h} size={40} finish={r.color?.g} />
+                <span className="flex-1 min-w-0 space-y-1.5">
+                  <span className="flex items-center gap-2">
+                    <span className="flex-1 min-w-0 text-base font-black text-brand-charcoal truncate">{r.color ? `${r.color.c} · ${r.color.n}` : `#${r.code}`}</span>
+                    <span className={`shrink-0 px-2 py-1 rounded-lg text-xs font-black ${pill[1]}`}>{pill[0]}</span>
+                  </span>
+                  <span className="grid grid-cols-2 gap-2">
+                    <span className="rounded-lg bg-brand-warmIvory px-2 py-1"><span className="block text-[11px] text-brand-softSlate">In drawers</span><span className="text-lg font-black text-brand-charcoal">{r.placed.boxes}</span>{r.placed.gel !== r.placed.boxes || r.placed.reg !== r.placed.boxes ? <span className="text-xs text-brand-softSlate"> (G {r.placed.gel} · R {r.placed.reg})</span> : null}</span>
+                    <span className="rounded-lg bg-brand-warmIvory px-2 py-1"><span className="block text-[11px] text-brand-softSlate">Stock</span>{r.want ? <span className="text-lg font-black text-brand-charcoal">{r.want.gel === r.want.reg ? n(r.want.gel) : `G ${n(r.want.gel)} · R ${n(r.want.reg)}`}</span> : <span className="text-sm font-bold text-rose-700">not marked</span>}</span>
+                  </span>
+                  {loc.length > 0 && <span className="flex flex-wrap gap-1">{loc.map((x) => <span key={x} className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">{x}</span>)}</span>}
+                </span>
+              </button>
+            );
+          })}
           {list.length > limit && <button onClick={() => setLimit(limit + 80)} className="w-full py-2 text-sm font-bold text-brand-softSlate">Show more ({list.length - limit})</button>}
         </div>
       )}
@@ -327,7 +363,7 @@ export default function DrawersView({ colors, onMessage, jump }) {
         </div>
       )}
 
-      {drawers.length > 0 && colors && <StockCheck rows={rows} onPick={(c) => { setQuery(c); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+      {drawers.length > 0 && colors && <StockCheck rows={rows} slots={slots} drawers={drawers} onPick={(c) => { setQuery(c); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
 
       <div className="flex gap-2 overflow-x-auto pb-1">
         {drawers.map((d) => {
@@ -376,14 +412,19 @@ export default function DrawersView({ colors, onMessage, jump }) {
                 const s = at(lane, pos);
                 const hi = s && hits.has(slotKey(s));
                 const hex = s ? hexOf(s.code) : "";
-                const over = s && isOver(rowFor(drawer.brand, s.code));
                 return (
                   <button key={`${lane}-${pos}`} onClick={() => setEdit({ layer, lane, pos })} aria-label={`${spotText(drawer, { layer, lane, pos })}${s ? ", " + s.code : ", empty"}`} style={extra.style}
                     className={`relative ${extra.tall ? "" : "h-9"} ${focusHere && !hi ? "opacity-35" : ""} rounded-md text-xs font-bold flex items-center justify-center gap-1 border ${hi ? "bg-amber-300 border-amber-600 text-amber-950 ring-4 ring-amber-500 scale-110 z-10 shadow-lg shadow-amber-500/50" : s?.taken ? "border-dashed border-rose-300 bg-rose-50/50 text-rose-400 line-through" : s ? "bg-rose-50 border-rose-200 text-rose-900" : "border-dashed border-brand-borderLight text-slate-300"}`}>
                     {s && hex && !s.taken && <span className="w-2.5 h-2.5 rounded-full border border-black/10 shrink-0" style={{ background: "#" + hex }} />}
                     {s ? s.code : "+"}
                     {s && s.kind && s.kind !== "both" && <span className="text-[9px] font-black px-0.5 rounded bg-sky-600 text-white">{s.kind === "gel" ? "G" : "R"}</span>}
-                    {over && <span title={verdict(rowFor(drawer.brand, s.code))} className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white">!</span>}
+                    {s && (() => {
+                      const r = rowFor(drawer.brand, s.code);
+                      if (!r || r.status === "ok" || r.status === "uncounted") return null;
+                      const off = offBy(r);
+                      const [txt, cls] = r.status === "nostock" ? ["!", "bg-rose-600"] : off > 0 ? [`+${off}`, "bg-rose-600"] : off < 0 ? [`−${-off}`, "bg-amber-500"] : [null];
+                      return txt && <span title={verdict(r)} className={`absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 rounded-full ${cls} text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white`}>{txt}</span>;
+                    })()}
                   </button>
                 );
               };
