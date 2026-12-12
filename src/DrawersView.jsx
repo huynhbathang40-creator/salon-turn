@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X, Plus, Settings2, ListOrdered, PackageOpen, Undo2, Trash2, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
-import { useDrawers, findCode, saveSlot, saveDrawer, deleteDrawer, slotKey, normCode } from "./drawers.js";
+import { useDrawers, findCode, saveSlot, saveDrawer, deleteDrawer, slotKey, normCode, KINDS } from "./drawers.js";
+import { checkDrawers, checkCode, stockText, placedText, verdict, TONE, isOver } from "./drawerCheck.js";
 import Drawer3D from "./Drawer3D.jsx";
 import Swatch from "./Swatch.jsx";
 
@@ -22,6 +23,28 @@ function Sheet({ onClose, children }) {
       <div className="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         {children}
       </div>
+    </div>
+  );
+}
+
+// what one spot holds: a DND box is 1 gel + 1 regular; a few spots hold only one bottle
+function KindPicker({ value, onChange }) {
+  return (
+    <div className="flex bg-brand-warmIvory border border-brand-borderLight rounded-xl p-1">
+      {KINDS.map(([k, l]) => (
+        <button key={k} type="button" onClick={() => onChange(k)} className={`flex-1 h-9 rounded-lg text-xs font-bold ${value === k ? "bg-white text-brand-charcoal shadow-sm" : "text-brand-softSlate"}`}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+// "DND 405 · name" + Stock vs drawers, for what's typed in a spot
+function Preview({ row, name }) {
+  if (!name && !row) return <p className="min-h-10" />;
+  return (
+    <div className="text-sm text-center min-h-10">
+      <p className="text-brand-softSlate">{name || "Not in the color list"}</p>
+      {row && <p><span className="text-brand-softSlate">{stockText(row)} · {placedText(row)} · </span><b className={TONE[row.status]}>{verdict(row)}</b></p>}
     </div>
   );
 }
@@ -75,7 +98,7 @@ function DrawerSettings({ drawer, onClose, onMessage, onSaved }) {
 }
 
 // type numbers one after another; Enter saves and moves to the next spot (lane 1 front → back, then lane 2…)
-function FillMode({ drawer, layer, start, slots, nameOf, onClose, onMessage, onLayer }) {
+function FillMode({ drawer, layer, start, slots, nameOf, preview, onClose, onMessage, onLayer }) {
   // top layer first (lane 1 front → back, lane 2…), then the layer below
   const order = useMemo(() => {
     const o = [];
@@ -87,12 +110,13 @@ function FillMode({ drawer, layer, start, slots, nameOf, onClose, onMessage, onL
   useEffect(() => { onLayer?.(spot.layer); }, [spot.layer]); // eslint-disable-line react-hooks/exhaustive-deps
   const cur = slots.find((s) => s.layer === spot.layer && s.lane === spot.lane && s.pos === spot.pos);
   const [text, setText] = useState(cur?.code || "");
+  const [kind, setKind] = useState(cur?.kind || "both");
   const input = useRef(null);
-  useEffect(() => { setText(cur?.code || ""); input.current?.focus(); input.current?.select(); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setText(cur?.code || ""); setKind(cur?.kind || "both"); input.current?.focus(); input.current?.select(); }, [i]); // eslint-disable-line react-hooks/exhaustive-deps
   const step = (d) => setI((x) => Math.max(0, Math.min(order.length - 1, x + d)));
   function next() {
     const c = normCode(text);
-    if (c !== (cur?.code || "")) saveSlot(drawer.name, spot.layer, spot.lane, spot.pos, c).catch((e) => onMessage?.(e.message));
+    if (c !== (cur?.code || "") || (c && kind !== (cur?.kind || "both"))) saveSlot(drawer.name, spot.layer, spot.lane, spot.pos, c, undefined, kind).catch((e) => onMessage?.(e.message));
     if (i + 1 >= order.length) { onMessage?.(`Drawer ${drawer.name} filled.`); onClose(); } else step(1);
   }
   const name = nameOf(text);
@@ -115,7 +139,8 @@ function FillMode({ drawer, layer, start, slots, nameOf, onClose, onMessage, onL
         placeholder="Number on the box"
         className="w-full h-16 rounded-2xl border border-brand-borderLight px-4 text-3xl font-black text-center text-brand-charcoal focus:outline-none focus:border-brand-gold"
       />
-      <p className="text-sm text-brand-softSlate text-center min-h-5">{name}</p>
+      <Preview name={name} row={preview(text, { drawer: drawer.name, layer: spot.layer, lane: spot.lane, pos: spot.pos, code: text, kind })} />
+      <KindPicker value={kind} onChange={(k) => { setKind(k); input.current?.focus(); }} />
       <div className="flex gap-2">
         <button onClick={() => step(-1)} disabled={i === 0} className="h-14 px-4 rounded-2xl border border-brand-borderLight font-bold flex items-center gap-1 disabled:opacity-30"><ChevronLeft size={20} /> Back</button>
         <button onClick={next} className="flex-1 h-14 rounded-2xl bg-brand-charcoal text-white text-lg font-bold flex items-center justify-center gap-1.5">Next <ChevronRight size={20} /></button>
@@ -124,9 +149,10 @@ function FillMode({ drawer, layer, start, slots, nameOf, onClose, onMessage, onL
   );
 }
 
-function SpotEditor({ drawer, slot, spot, nameOf, onClose, onFill, onMessage }) {
+function SpotEditor({ drawer, slot, spot, nameOf, preview, onClose, onFill, onMessage }) {
   const [text, setText] = useState(slot?.code || "");
-  const go = (code, taken) => { saveSlot(drawer.name, spot.layer, spot.lane, spot.pos, code, taken).catch((e) => onMessage?.(e.message)); onClose(); };
+  const [kind, setKind] = useState(slot?.kind || "both");
+  const go = (code, taken) => { saveSlot(drawer.name, spot.layer, spot.lane, spot.pos, code, taken, normCode(code) ? kind : undefined).catch((e) => onMessage?.(e.message)); onClose(); };
   return (
     <Sheet onClose={onClose}>
       <div className="flex items-center justify-between">
@@ -135,7 +161,8 @@ function SpotEditor({ drawer, slot, spot, nameOf, onClose, onFill, onMessage }) 
       </div>
       <input value={text} autoFocus onChange={(e) => setText(e.target.value.toUpperCase().slice(0, 8))} onKeyDown={(e) => e.key === "Enter" && go(text)}
         inputMode="numeric" placeholder="Number on the box" className="w-full h-14 rounded-2xl border border-brand-borderLight px-4 text-2xl font-black text-center text-brand-charcoal focus:outline-none focus:border-brand-gold" />
-      <p className="text-sm text-brand-softSlate text-center min-h-5">{nameOf(text)}</p>
+      <Preview name={nameOf(text)} row={preview(text, { drawer: drawer.name, layer: spot.layer, lane: spot.lane, pos: spot.pos, code: text, kind })} />
+      <KindPicker value={kind} onChange={setKind} />
       <button onClick={() => go(text)} className="w-full h-12 rounded-2xl bg-brand-charcoal text-white font-bold">Save</button>
       <div className="grid grid-cols-2 gap-2">
         {slot && (slot.taken
@@ -145,6 +172,52 @@ function SpotEditor({ drawer, slot, spot, nameOf, onClose, onFill, onMessage }) 
         <button onClick={() => { onClose(); onFill(); }} className="col-span-2 h-12 rounded-2xl border border-brand-borderLight font-bold flex items-center justify-center gap-1.5"><ListOrdered size={18} /> Fill in order from here</button>
       </div>
     </Sheet>
+  );
+}
+
+// Drawers vs Stock: how many colors match, are short, too many, or not placed yet. Tap a color to find it.
+const GROUPS = [
+  ["ok", "Match", "bg-emerald-50 border-emerald-200 text-emerald-800", ["ok"]],
+  ["off", "Don't match", "bg-rose-50 border-rose-200 text-rose-800", ["short", "extra", "mixed"]],
+  ["nostock", "Not in Stock", "bg-white border-rose-200 text-rose-700", ["nostock"]],
+  ["notplaced", "Not in a drawer yet", "bg-white border-brand-borderLight text-brand-charcoal", ["notplaced"]],
+  ["uncounted", "Stock not counted", "bg-white border-brand-borderLight text-brand-softSlate", ["uncounted"]],
+];
+function StockCheck({ rows, onPick }) {
+  const [open, setOpen] = useState(null);
+  const [limit, setLimit] = useState(40);
+  const groups = GROUPS.map(([k, l, cls, sts]) => [k, l, cls, rows.filter((r) => sts.includes(r.status))]).filter(([k, , , list]) => list.length || k === "ok" || k === "off");
+  const list = (groups.find(([k]) => k === open) || [])[3] || [];
+  const order = { mixed: 0, extra: 1, short: 2 };
+  const shown = [...list].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.code.localeCompare(b.code, undefined, { numeric: true })).slice(0, limit);
+  return (
+    <div className="rounded-2xl border border-brand-borderLight bg-white p-3 space-y-2">
+      <p className="text-sm font-bold text-brand-charcoal">Drawers vs Stock <span className="font-normal text-brand-softSlate">· 1 box = 1 gel + 1 regular</span></p>
+      <div className="flex flex-wrap gap-2">
+        {groups.map(([k, l, cls, g]) => (
+          <button key={k} onClick={() => { setOpen(open === k ? null : k); setLimit(40); }}
+            className={`h-10 px-3 rounded-xl border text-sm font-bold flex items-center gap-1.5 ${cls} ${open === k ? "ring-2 ring-brand-charcoal/30" : ""}`}>
+            <span className="text-base font-black">{g.length}</span> {l}
+          </button>
+        ))}
+      </div>
+      {open && (
+        <div className="divide-y divide-brand-borderLight">
+          {shown.length === 0 && <p className="text-sm text-brand-softSlate py-2">Nothing here.</p>}
+          {shown.map((r) => (
+            <button key={r.key} onClick={() => onPick(r.code)} className="w-full text-left py-2 flex items-center gap-3">
+              <Swatch hex={r.color?.h} size={28} finish={r.color?.g} />
+              <span className="flex-1 min-w-0">
+                <span className="block text-sm font-bold text-brand-charcoal truncate">{r.color ? `${r.color.b} ${r.color.c} · ${r.color.n}` : `#${r.code}`}</span>
+                <span className="block text-xs text-brand-softSlate">{stockText(r)} · {placedText(r)}</span>
+              </span>
+              <span className={`text-xs font-bold text-right shrink-0 max-w-[40%] ${TONE[r.status]}`}>{verdict(r)}</span>
+            </button>
+          ))}
+          {list.length > limit && <button onClick={() => setLimit(limit + 80)} className="w-full py-2 text-sm font-bold text-brand-softSlate">Show more ({list.length - limit})</button>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -171,6 +244,10 @@ export default function DrawersView({ colors, onMessage }) {
   const hexOf = useMemo(() => (code) => colorOf(brand, code)?.h || "", [byCode, brand]); // eslint-disable-line react-hooks/exhaustive-deps
   const nameOf = (code) => { const c = normCode(code) && colorOf(brand, code); return c ? `${c.b} ${c.c} · ${c.n}` : ""; };
 
+  const rows = checkDrawers(colors, drawers, slots);
+  const rowOf = new Map(rows.map((r) => [r.key, r]));
+  const rowFor = (b, code) => rowOf.get(`${String(b || "").toLowerCase()}|${normCode(code)}`);
+  const preview = (code, change) => checkCode(colors, drawers, slots, brand, code, change);
   const q = normCode(query);
   const found = q ? findCode(q) : [];
   const hits = useMemo(() => new Set(found.map(slotKey)), [found.map(slotKey).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -204,6 +281,10 @@ export default function DrawersView({ colors, onMessage }) {
             {typed && <Swatch hex={typed.h} size={36} finish={typed.g} />}
             <p className="text-base font-bold text-brand-charcoal">{typed ? `${typed.b} ${typed.c} · ${typed.n}` : `#${q}`}</p>
           </div>
+          {(() => {
+            const r = checkCode(colors, drawers, slots, typed?.b || brand, q);
+            return r && <p className="text-sm"><span className="text-brand-softSlate">{stockText(r)} · {placedText(r)} · </span><b className={TONE[r.status]}>{verdict(r)}</b></p>;
+          })()}
           {found.length === 0 && <p className="text-sm text-brand-softSlate">Not in any drawer yet.</p>}
           {found.map((s) => {
             const d = drawers.find((x) => x.name === s.drawer);
@@ -218,6 +299,8 @@ export default function DrawersView({ colors, onMessage }) {
           })}
         </div>
       )}
+
+      {drawers.length > 0 && colors && <StockCheck rows={rows} onPick={(c) => { setQuery(c); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
 
       <div className="flex gap-2 overflow-x-auto pb-1">
         {drawers.map((d) => {
@@ -265,11 +348,14 @@ export default function DrawersView({ colors, onMessage }) {
                   const s = at(lane, pos);
                   const hi = s && hits.has(slotKey(s));
                   const hex = s ? hexOf(s.code) : "";
+                  const over = s && isOver(rowFor(drawer.brand, s.code));
                   return (
                     <button key={`${lane}-${pos}`} onClick={() => setEdit({ layer, lane, pos })} aria-label={`Lane ${lane}, box ${pos}${s ? ", " + s.code : ", empty"}`}
-                      className={`h-9 rounded-md text-xs font-bold flex items-center justify-center gap-1 border ${hi ? "bg-amber-300 border-amber-600 text-amber-950 ring-2 ring-amber-500" : s?.taken ? "border-dashed border-rose-300 bg-rose-50/50 text-rose-400 line-through" : s ? "bg-rose-50 border-rose-200 text-rose-900" : "border-dashed border-brand-borderLight text-slate-300"}`}>
+                      className={`relative h-9 rounded-md text-xs font-bold flex items-center justify-center gap-1 border ${hi ? "bg-amber-300 border-amber-600 text-amber-950 ring-2 ring-amber-500" : s?.taken ? "border-dashed border-rose-300 bg-rose-50/50 text-rose-400 line-through" : s ? "bg-rose-50 border-rose-200 text-rose-900" : "border-dashed border-brand-borderLight text-slate-300"}`}>
                       {s && hex && !s.taken && <span className="w-2.5 h-2.5 rounded-full border border-black/10 shrink-0" style={{ background: "#" + hex }} />}
                       {s ? s.code : "+"}
+                      {s && s.kind && s.kind !== "both" && <span className="text-[9px] font-black px-0.5 rounded bg-sky-600 text-white">{s.kind === "gel" ? "G" : "R"}</span>}
+                      {over && <span title={verdict(rowFor(drawer.brand, s.code))} className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white">!</span>}
                     </button>
                   );
                 })
@@ -284,10 +370,10 @@ export default function DrawersView({ colors, onMessage }) {
       )}
 
       {edit && drawer && (
-        <SpotEditor drawer={drawer} spot={edit} slot={mine.find((s) => s.layer === edit.layer && s.lane === edit.lane && s.pos === edit.pos)} nameOf={nameOf}
+        <SpotEditor drawer={drawer} spot={edit} slot={mine.find((s) => s.layer === edit.layer && s.lane === edit.lane && s.pos === edit.pos)} nameOf={nameOf} preview={preview}
           onClose={() => setEdit(null)} onFill={() => setFill({ lane: edit.lane, pos: edit.pos })} onMessage={onMessage} />
       )}
-      {fill && drawer && <FillMode drawer={drawer} layer={layer} start={fill} slots={mine} nameOf={nameOf} onClose={() => setFill(null)} onMessage={onMessage} onLayer={setLayer} />}
+      {fill && drawer && <FillMode drawer={drawer} layer={layer} start={fill} slots={mine} nameOf={nameOf} preview={preview} onClose={() => setFill(null)} onMessage={onMessage} onLayer={setLayer} />}
       {settings && <DrawerSettings drawer={settings === "new" ? null : settings} onClose={() => setSettings(null)} onMessage={onMessage} onSaved={(n) => n && setSel(n)} />}
     </div>
   );

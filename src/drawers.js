@@ -21,7 +21,7 @@ async function load() {
     const sb = await getClient();
     const [d, s] = await Promise.all([
       sb.from("polish_drawers").select("name,brand,lanes,depth,layers,sort").order("sort"),
-      sb.from("polish_slots").select("drawer,layer,lane,pos,code,taken").range(0, 4999),
+      sb.from("polish_slots").select("drawer,layer,lane,pos,code,taken,kind").range(0, 4999),
     ]);
     if (d.error) throw d.error;
     if (s.error) throw s.error;
@@ -85,17 +85,18 @@ async function call(fn, args) {
   }
 }
 
-// code "" clears the spot. taken: true / false, or undefined to keep it as it is
-export async function saveSlot(drawer, layer, lane, pos, code, taken) {
+// code "" clears the spot. taken: true / false, or undefined to keep it as it is.
+// kind: "both" (a DND box = 1 gel + 1 regular), "gel" or "reg" (only that bottle); undefined keeps it
+export async function saveSlot(drawer, layer, lane, pos, code, taken, kind) {
   const c = normCode(code);
   const rest = state.slots.filter((s) => !(s.drawer === drawer && s.layer === layer && s.lane === lane && s.pos === pos));
   const old = state.slots.find((s) => s.drawer === drawer && s.layer === layer && s.lane === lane && s.pos === pos);
-  state = { ...state, slots: c ? [...rest, { drawer, layer, lane, pos, code: c, taken: taken ?? old?.taken ?? false }] : rest };
+  state = { ...state, slots: c ? [...rest, { drawer, layer, lane, pos, code: c, taken: taken ?? old?.taken ?? false, kind: kind ?? (old && old.code === c ? old.kind : "both") ?? "both" }] : rest };
   save();
   emit();
   if (!hasCloud) return;
   try {
-    await call("save_slot", { p_drawer: drawer, p_layer: layer, p_lane: lane, p_pos: pos, p_code: c, p_taken: taken ?? null });
+    await call("save_slot", { p_drawer: drawer, p_layer: layer, p_lane: lane, p_pos: pos, p_code: c, p_taken: taken ?? null, p_kind: kind ?? null });
   } catch (e) {
     await load();
     throw e;
@@ -122,3 +123,7 @@ export async function deleteDrawer(name) {
   if (!hasCloud) return;
   try { await call("delete_drawer", { p_name: name }); } finally { await load(); }
 }
+
+export const KINDS = [["both", "Gel + Regular"], ["gel", "Gel only"], ["reg", "Regular only"]];
+export const hasGel = (s) => (s.kind || "both") !== "reg";
+export const hasReg = (s) => (s.kind || "both") !== "gel";
