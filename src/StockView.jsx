@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Search, X, Minus, Plus, ChevronLeft, ChevronRight, ClipboardList, Check } from "lucide-react";
+import { Search, X, Minus, Plus, ChevronLeft, ChevronRight, ClipboardList, Check, MapPin } from "lucide-react";
+import { useDrawers, findCode } from "./drawers.js";
 import Swatch from "./Swatch.jsx";
 import { inSalon, stockOf, qtyOf, lowTypes, countedAt, setQty, matchScore, TYPES, LOW } from "./colors.js";
 
@@ -135,7 +136,8 @@ function CountMode({ list, onClose, onMessage }) {
   );
 }
 
-export default function StockView({ colors, onMessage }) {
+export default function StockView({ colors, onMessage, onFindInDrawer }) {
+  useDrawers(); // keeps the drawer buttons current
   const [query, setQuery] = useState("");
   const [brand, setBrand] = useState("");
   const [filter, setFilter] = useState("all");
@@ -239,6 +241,14 @@ export default function StockView({ colors, onMessage }) {
               <span className="flex-1 min-w-0 text-sm truncate"><b className="text-brand-charcoal">{c.b}{c.c ? " #" + c.c : ""}</b> <span className="text-brand-softSlate">{c.n}</span></span>
               <span className="text-[10px] text-brand-softSlate shrink-0">{ago(countedAt(c))}</span>
             </div>
+            {c.c && onFindInDrawer && (() => {
+              const where = [...new Set(findCode(c.c, c.b).map((s) => s.drawer))];
+              return where.length > 0 && (
+                <button onClick={() => onFindInDrawer(c.c)} className="h-9 px-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-sm font-bold inline-flex items-center gap-1.5">
+                  <MapPin size={15} /> Show in drawer {where.join(", ")} <ChevronRight size={15} />
+                </button>
+              );
+            })()}
             <div className="flex justify-between sm:justify-start sm:gap-6">
               {TYPES.map(([t, label]) => <Counter key={t} c={c} t={t} label={label} onMessage={onMessage} />)}
             </div>

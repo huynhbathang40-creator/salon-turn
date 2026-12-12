@@ -53,6 +53,7 @@ export default function ColorsView({ onMessage }) {
   const [family, setFamily] = useState("");
   const [sparkleOnly, setSparkleOnly] = useState(false);
   const [outOnly, setOutOnly] = useState(false);
+  const [jump, setJump] = useState(null); // color to find when Stock sends you to Drawers
   const [view, setViewState] = useState(() => { try { return localStorage.getItem("salon-turn-colors-view") || "colors"; } catch { return "colors"; } });
   const setView = (v) => { setViewState(v); try { localStorage.setItem("salon-turn-colors-view", v); } catch { /* ignore */ } };
   const supplies = useSupplies();
@@ -147,7 +148,7 @@ export default function ColorsView({ onMessage }) {
     return (
       <div className="max-w-3xl mx-auto space-y-4">
         {switcher}
-        <StockView colors={colors} onMessage={onMessage} />
+        <StockView colors={colors} onMessage={onMessage} onFindInDrawer={(code) => { setJump({ code, n: Date.now() }); setView("drawers"); window.scrollTo({ top: 0 }); }} />
       </div>
     );
   }
@@ -155,7 +156,7 @@ export default function ColorsView({ onMessage }) {
     return (
       <div className="max-w-3xl md:max-w-5xl mx-auto space-y-4">
         {switcher}
-        <DrawersView colors={colors} onMessage={onMessage} />
+        <DrawersView colors={colors} onMessage={onMessage} jump={jump} />
       </div>
     );
   }

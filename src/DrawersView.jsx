@@ -248,9 +248,10 @@ function StockCheck({ rows, onPick }) {
   );
 }
 
-export default function DrawersView({ colors, onMessage }) {
+export default function DrawersView({ colors, onMessage, jump }) {
   const { drawers, slots } = useDrawers();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(jump?.code || "");
+  useEffect(() => { if (jump?.code) setQuery(jump.code); }, [jump?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState(null);
   const [layer, setLayer] = useState(1);
   const [edit, setEdit] = useState(null); // spot being edited
