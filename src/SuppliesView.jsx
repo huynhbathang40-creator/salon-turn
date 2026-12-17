@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
-import { Plus, Trash2, Copy, ShoppingCart, Check, Pencil, ChevronDown } from "lucide-react";
+import { Plus, Trash2, Copy, ShoppingCart, Check, Pencil, ChevronDown, MessageSquare, X } from "lucide-react";
+import { useSendTo, addSendTo, removeSendTo, smsHref } from "./sendTo.js";
+import { prettyPhone } from "./phones.js";
 import Swatch from "./Swatch.jsx";
 import { useSupplies, saveSupply, deleteSupply } from "./supplies.js";
 import { isOut, isLow, lowTypes, qtyOf, stockOf, TYPES, setQty } from "./colors.js";
@@ -110,11 +112,62 @@ function BuyRow({ c, need, tone, buying, setBuying, onMessage }) {
   );
 }
 
+// "Send": text the list to someone (e.g. an owner). Numbers are chosen and saved on this device.
+function SendPanel({ text, onClose }) {
+  const people = useSendTo();
+  const [adding, setAdding] = useState(people.length === 0);
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [err, setErr] = useState("");
+  const save = () => {
+    const d = phone.replace(/\D/g, "");
+    if (!name.trim()) return setErr("Enter a name");
+    if (d.length < 10) return setErr("Enter a 10-digit phone number");
+    addSendTo(name.trim(), phone.trim());
+    setName(""); setPhone(""); setErr(""); setAdding(false);
+  };
+  return (
+    <div className="rounded-xl border border-rose-200 bg-white p-3 space-y-2.5">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-bold text-brand-charcoal">Send the list to</p>
+        <button onClick={onClose} className="w-8 h-8 flex items-center justify-center text-brand-softSlate" aria-label="Close"><X size={18} /></button>
+      </div>
+      {people.map((p) => (
+        <div key={p.id} className="flex items-center gap-2">
+          <a href={smsHref(p.phone, text)} className="flex-1 min-w-0 h-11 px-3 rounded-xl bg-rose-600 text-white font-bold flex items-center gap-2">
+            <MessageSquare size={18} className="shrink-0" />
+            <span className="truncate">Text {p.name}</span>
+            <span className="ml-auto text-xs font-semibold text-rose-100 whitespace-nowrap">{prettyPhone(p.phone)}</span>
+          </a>
+          <button onClick={() => removeSendTo(p.id)} className="w-9 h-11 flex items-center justify-center text-brand-softSlate shrink-0" aria-label={`Remove ${p.name}`}><Trash2 size={16} /></button>
+        </div>
+      ))}
+      {adding ? (
+        <form onSubmit={(e) => { e.preventDefault(); save(); }} className="space-y-2">
+          <div className="flex gap-2">
+            <input autoFocus value={name} onChange={(e) => { setName(e.target.value); setErr(""); }} placeholder="Name (Q)" className="w-28 shrink-0 h-10 px-3 rounded-xl border border-brand-borderLight text-base" />
+            <input value={phone} onChange={(e) => { setPhone(e.target.value); setErr(""); }} inputMode="tel" placeholder="(561) 555-0123" className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-brand-borderLight text-base" />
+          </div>
+          {err && <p className="text-xs font-semibold text-rose-600">{err}</p>}
+          <div className="flex gap-2">
+            <button type="submit" className="flex-1 h-10 rounded-xl bg-brand-charcoal text-white font-bold">Save number</button>
+            {people.length > 0 && <button type="button" onClick={() => { setAdding(false); setErr(""); }} className="h-10 px-4 rounded-xl border border-brand-borderLight text-brand-softSlate font-semibold">Cancel</button>}
+          </div>
+        </form>
+      ) : (
+        <button onClick={() => setAdding(true)} className="h-9 px-3 rounded-xl border border-dashed border-rose-300 text-rose-700 text-sm font-bold flex items-center gap-1"><Plus size={16} /> Add a number</button>
+      )}
+      <p className="text-[11px] text-brand-softSlate">Opens Messages with the list already written. Tap Send there. Numbers are saved on this device only.</p>
+    </div>
+  );
+}
+
 export default function SuppliesView({ colors, onMessage }) {
   const supplies = useSupplies();
   const [name, setName] = useState("");
   const [buy, setBuy] = useState("");
   const [copied, setCopied] = useState(false);
+  const [sending, setSending] = useState(false);
 
   const sorted = useMemo(() => [...supplies].sort((a, b) => b.status - a.status || a.name.localeCompare(b.name)), [supplies]);
   const needSupplies = sorted.filter((s) => s.status > 0);
@@ -143,13 +196,14 @@ export default function SuppliesView({ colors, onMessage }) {
   }
 
   const listText = () => {
-    const lines = [];
+    const d = new Date();
+    const lines = [`Need to buy (${d.getMonth() + 1}/${d.getDate()})`, ""];
     if (needSupplies.length) {
       lines.push("SUPPLIES");
       needSupplies.forEach((s) => lines.push(`- ${s.name}${s.note ? ` (${s.note})` : ""}${s.status === 1 ? " — low" : ""}`));
     }
     if (outColors.length) {
-      if (lines.length) lines.push("");
+      if (needSupplies.length) lines.push("");
       lines.push("COLORS");
       outColors.forEach((c) => {
         const st = stockOf(c);
@@ -173,11 +227,17 @@ export default function SuppliesView({ colors, onMessage }) {
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-base sm:text-lg font-bold text-rose-700 flex items-center gap-2 min-w-0"><ShoppingCart size={20} className="shrink-0" /> Need to buy</h3>
           {(needSupplies.length > 0 || outColors.length > 0) && (
-            <button onClick={copy} className="h-9 px-3 rounded-xl bg-white border border-rose-200 text-sm font-bold text-rose-700 flex items-center gap-1.5 whitespace-nowrap shrink-0">
-              {copied ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy list</>}
-            </button>
+            <div className="flex gap-1.5 shrink-0">
+              <button onClick={copy} className="h-9 px-2.5 rounded-xl bg-white border border-rose-200 text-sm font-bold text-rose-700 flex items-center gap-1.5 whitespace-nowrap" aria-label="Copy list">
+                {copied ? <><Check size={16} /> Copied</> : <><Copy size={16} /> Copy</>}
+              </button>
+              <button onClick={() => setSending(!sending)} className="h-9 px-3 rounded-xl bg-rose-600 text-white text-sm font-bold flex items-center gap-1.5 whitespace-nowrap">
+                <MessageSquare size={16} /> Send
+              </button>
+            </div>
           )}
         </div>
+        {sending && (needSupplies.length > 0 || outColors.length > 0) && <SendPanel text={listText()} onClose={() => setSending(false)} />}
         <form onSubmit={(e) => { e.preventDefault(); addToBuy(); }} className="flex gap-2">
           <input
             value={buy}
